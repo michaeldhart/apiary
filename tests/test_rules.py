@@ -36,6 +36,8 @@ EXPECTED = {
 }
 
 T = "2026-01-02T00:00:00Z"
+# The gate labels last changed long before any event in these tests.
+UNCHANGED = {"ready": "2000-01-01T00:00:00Z", "plan-approved": "2000-01-01T00:00:00Z"}
 OPEN_PR = [PullRequest(created="2026-01-01T00:00:00Z")]
 MERGED_PR = [PullRequest(created="2026-01-01T00:00:00Z", closed="2026-01-01T12:00:00Z",
                          merged="2026-01-01T12:00:00Z")]
@@ -44,15 +46,19 @@ MERGED_PR = [PullRequest(created="2026-01-01T00:00:00Z", closed="2026-01-01T12:0
 def decide(current, new, actor=OWNER, prs=None, passed=()):
     if prs is None:
         prs = OPEN_PR + MERGED_PR
-    return rules.evaluate(current, set(passed), Event(T, True, new, actor), prs, CONFIG)
+    return rules.evaluate(current, set(passed), Event(T, True, new, actor), prs, CONFIG, UNCHANGED)
 
 
 def at(minute, state, actor=OWNER, added=True):
     return Event(f"2026-01-01T10:{minute:02d}:00Z", added, state, actor)
 
 
+def replay(events, prs=(), config=CONFIG, gate_changed=UNCHANGED):
+    return rules.replay(list(events), list(prs), config, gate_changed)
+
+
 def state_of(*events, prs=()):
-    return rules.replay(list(events), list(prs), CONFIG).state
+    return replay(events, prs).state
 
 
 class Table(unittest.TestCase):
@@ -160,10 +166,10 @@ class Ordering(unittest.TestCase):
 
     def test_replaying_the_gatekeepers_own_corrections_changes_nothing(self):
         events = [at(0, "detected"), at(1, "triaged"), at(2, "awaiting-approval")]
-        first = rules.replay(events, [], CONFIG)
+        first = replay(events)
         corrected = events + [at(3, "awaiting-approval", "github-actions", added=False),
                               at(3, "triaged", "github-actions")]
-        second = rules.replay(corrected, [], CONFIG)
+        second = replay(corrected)
         self.assertEqual((first.state, second.state), ("triaged", "triaged"))
         self.assertEqual(len(second.rejections), 1)
 
@@ -204,14 +210,76 @@ class HistoryMatches(unittest.TestCase):
         self.assertTrue(rules.history_matches(events, []))
 
 
+class TamperedGateLabels(unittest.TestCase):
+    history = [at(0, "detected"), at(1, "triaged"), at(2, "ready")]
+
+    def test_a_gate_label_changed_after_the_approval_voids_it(self):
+        result = replay(self.history, gate_changed={"ready": "2026-01-01T10:03:00Z"})
+        self.assertEqual(result.state, "triaged")
+        self.assertIn("renamed or edited", result.rejections[0].reason)
+
+    def test_an_approval_after_the_change_counts(self):
+        for changed in ("2026-01-01T10:00:00Z", "2026-01-01T10:02:00Z"):
+            self.assertEqual(replay(self.history, gate_changed={"ready": changed}).state, "ready")
+
+    def test_a_missing_gate_label_trusts_nothing(self):
+        self.assertEqual(replay(self.history, gate_changed={}).state, "triaged")
+        self.assertEqual(replay(self.history, gate_changed={"ready": None}).state, "triaged")
+
+    def test_both_gates_and_moving_back_are_covered(self):
+        history = self.history + [at(3, "planned"), at(4, "plan-approved")]
+        changed = {"ready": UNCHANGED["ready"], "plan-approved": "2026-01-01T10:05:00Z"}
+        self.assertEqual(replay(history, gate_changed=changed).state, "planned")
+        back = [at(5, "ready")]
+        self.assertEqual(replay(history + back, gate_changed={"ready": "2026-01-01T10:06:00Z"}).state, "triaged")
+
+
+class LateWithdrawal(unittest.TestCase):
+    moved_on = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "planned"), at(4, "plan-approved"),
+                at(5, "building", BOT)]
+
+    def note_for(self, events, state, actor=OWNER):
+        return rules.ineffective_withdrawal(replay(events), events, state, actor, CONFIG)
+
+    def test_removing_a_gate_after_moving_on_is_reported(self):
+        self.assertTrue(self.note_for(self.moved_on + [at(6, "plan-approved", added=False)], "plan-approved"))
+        self.assertTrue(self.note_for(self.moved_on + [at(6, "ready", added=False)], "ready"))
+
+    def test_no_report_when_it_is_not_news(self):
+        removal = [at(6, "plan-approved", added=False)]
+        self.assertFalse(self.note_for(self.moved_on + removal, "plan-approved", BOT))
+        swap = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "planned"), at(3, "ready", added=False)]
+        self.assertFalse(self.note_for(swap, "ready"))
+        working = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "ready", added=False)]
+        self.assertFalse(self.note_for(working, "ready"))  # it did withdraw
+        never = [at(0, "detected"), at(1, "triaged"), at(2, "ready", added=False)]
+        self.assertFalse(self.note_for(never, "ready"))
+        self.assertFalse(self.note_for(self.moved_on + [at(6, "planned", added=False)], "planned"))
+
+    def test_the_note_says_how_to_stop(self):
+        note = rules.withdrawal_note("ready", "building")
+        for text in ("did not withdraw", "apiary:blocked", "apiary:triaged", rules.COMMENT_MARKER):
+            self.assertIn(text, note)
+
+
 class Changes(unittest.TestCase):
+    def test_a_rejection_replaced_by_a_valid_one_is_not_explained(self):
+        events = [at(0, "detected"), at(1, "triaged"), at(2, "ready", BOT), at(3, "ready"), at(4, "planned")]
+        changes = rules.changes_for(replay(events), ["apiary:ready", "apiary:planned"])
+        self.assertEqual((changes.remove, changes.comment), (["apiary:ready"], None))
+
+    def test_a_rejection_after_a_valid_one_is_explained(self):
+        events = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "planned"), at(4, "ready", BOT)]
+        changes = rules.changes_for(replay(events), ["apiary:planned", "apiary:ready"])
+        self.assertIn("only an approver", changes.comment)
+
     def test_only_the_new_state_is_kept(self):
-        result = rules.replay([at(0, "detected"), at(1, "triaged"), at(2, "ready")], [], CONFIG)
+        result = replay([at(0, "detected"), at(1, "triaged"), at(2, "ready")])
         changes = rules.changes_for(result, ["apiary:triaged", "apiary:ready", "risk:R2", "type:bug"])
         self.assertEqual((changes.add, changes.remove, changes.comment), ([], ["apiary:triaged"], None))
 
     def test_a_rejected_label_is_removed_and_explained(self):
-        result = rules.replay([at(0, "detected"), at(1, "triaged"), at(2, "awaiting-approval")], [], CONFIG)
+        result = replay([at(0, "detected"), at(1, "triaged"), at(2, "awaiting-approval")])
         changes = rules.changes_for(result, ["apiary:awaiting-approval"])
         self.assertEqual(changes.add, ["apiary:triaged"])
         self.assertEqual(changes.remove, ["apiary:awaiting-approval"])
@@ -219,12 +287,12 @@ class Changes(unittest.TestCase):
         self.assertIn(rules.COMMENT_MARKER, changes.comment)
 
     def test_old_rejections_are_not_repeated_once_the_label_is_gone(self):
-        result = rules.replay([at(0, "detected"), at(1, "ready"), at(2, "triaged")], [], CONFIG)
+        result = replay([at(0, "detected"), at(1, "ready"), at(2, "triaged")])
         changes = rules.changes_for(result, ["apiary:triaged"])
         self.assertEqual((changes.add, changes.remove, changes.comment), ([], [], None))
 
     def test_a_label_with_no_valid_state_is_removed(self):
-        result = rules.replay([at(0, "ready", STRANGER)], [], CONFIG)
+        result = replay([at(0, "ready", STRANGER)])
         changes = rules.changes_for(result, ["apiary:ready"])
         self.assertEqual((changes.add, changes.remove), ([], ["apiary:ready"]))
         self.assertIn("only an approver", changes.comment)
@@ -244,16 +312,27 @@ def load_history(number):
 
 class RealHistories(unittest.TestCase):
     config = Config(approvers=["michaeldhart"], automation=["github-actions[bot]"])
+    # When the hive's two gate labels were created (and last changed).
+    gates = {"ready": "2026-11-13T21:34:00Z", "plan-approved": "2026-11-13T21:34:01Z"}
+
+    def test_no_late_withdrawal_notes_on_real_hand_runs(self):
+        for number in (4, 7):
+            events, prs = load_history(number)
+            result = rules.replay(events, prs, self.config, self.gates)
+            for removal in (e for e in events if not e.added):
+                with self.subTest(number=number, removal=removal):
+                    self.assertFalse(rules.ineffective_withdrawal(result, events, removal.state, removal.actor,
+                                                                  self.config))
 
     def test_run_1_issue_4_was_clean(self):
         events, prs = load_history(4)
-        result = rules.replay(events, prs, self.config)
+        result = rules.replay(events, prs, self.config, self.gates)
         self.assertEqual([(r.state, r.reason) for r in result.rejections], [])
         self.assertEqual(result.state, "merged")
 
     def test_run_2_issue_7_had_a_mislabel_a_premature_build_and_a_skipped_step(self):
         events, prs = load_history(7)
-        result = rules.replay(events, prs, self.config)
+        result = rules.replay(events, prs, self.config, self.gates)
         self.assertEqual([(r.state, r.time) for r in result.rejections], [
             ("awaiting-approval", "2026-11-20T21:10:57Z"),  # the mislabelled plan approval
             ("building", "2026-11-20T21:12:44Z"),           # claimed before checking the gate

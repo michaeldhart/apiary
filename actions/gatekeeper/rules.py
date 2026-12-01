@@ -7,7 +7,7 @@ The state is derived by replaying the whole label history, so missed, reordered 
 events cannot corrupt it, and running it twice changes nothing.
 """
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence, Set
+from typing import Dict, List, Mapping, Optional, Sequence, Set
 
 PREFIX = "apiary:"
 
@@ -95,6 +95,7 @@ class Result:
     state: Optional[str] = None
     passed: Set[str] = field(default_factory=set)
     rejections: List[Rejection] = field(default_factory=list)
+    accepted_at: Dict[str, str] = field(default_factory=dict)
 
 
 def has_evidence(kind: str, time: str, prs: Sequence[PullRequest]) -> bool:
@@ -103,8 +104,8 @@ def has_evidence(kind: str, time: str, prs: Sequence[PullRequest]) -> bool:
     return any(p.created <= time and (p.closed is None or p.closed > time) for p in prs)
 
 
-def evaluate(current: Optional[str], passed: Set[str], event: Event,
-             prs: Sequence[PullRequest], config: Config) -> Optional[str]:
+def evaluate(current: Optional[str], passed: Set[str], event: Event, prs: Sequence[PullRequest],
+             config: Config, gate_changed: Mapping[str, Optional[str]]) -> Optional[str]:
     """Why adding event.state is not allowed, or None if it is."""
     new = event.state
     label = PREFIX + new
@@ -112,6 +113,13 @@ def evaluate(current: Optional[str], passed: Set[str], event: Event,
         return f"only an approver can apply `{label}`"
     if new not in OPEN_TO_ALL and not config.is_factory_or_approver(event.actor):
         return f"only an approver or the factory can apply `{label}`"
+    # GitHub shows a label's current name on old history, so renaming another label into a gate
+    # would forge an approval. A rename, edit or re-creation updates the label's time, so an
+    # approval is trusted only if the gate label has not changed since it was applied.
+    if new in HUMAN_ONLY:
+        changed = gate_changed.get(new)
+        if changed is None or event.time < changed:
+            return f"`{label}` was created, renamed or edited after it was applied here, so that approval cannot be trusted"
     # An approver may always move an issue back to a state it has already been in.
     if config.is_approver(event.actor) and new in passed:
         return None
@@ -161,7 +169,9 @@ def history_matches(events: Sequence[Event], labels: Sequence[str]) -> bool:
     return True
 
 
-def replay(events: Sequence[Event], prs: Sequence[PullRequest], config: Config) -> Result:
+def replay(events: Sequence[Event], prs: Sequence[PullRequest], config: Config,
+           gate_changed: Mapping[str, Optional[str]]) -> Result:
+    """gate_changed maps each human-only state to when its label was last changed (None: no label)."""
     result = Result()
     for event in ordered(events):
         if event.state not in STATES:
@@ -174,13 +184,39 @@ def replay(events: Sequence[Event], prs: Sequence[PullRequest], config: Config) 
             continue
         if event.state == result.state:
             continue
-        reason = evaluate(result.state, result.passed, event, prs, config)
+        reason = evaluate(result.state, result.passed, event, prs, config, gate_changed)
         if reason:
             result.rejections.append(Rejection(event.state, event.actor, event.time, reason))
             continue
         result.state = event.state
         result.passed.add(event.state)
+        result.accepted_at[event.state] = event.time
     return result
+
+
+def ineffective_withdrawal(result: Result, events: Sequence[Event], state: str, actor: str,
+                           config: Config) -> bool:
+    """An approver removed a gate label after the issue had moved on, which withdraws nothing."""
+    if state not in WITHDRAW_TO or not config.is_approver(actor) or state not in result.passed:
+        return False
+    if result.state in (state, WITHDRAW_TO[state]):
+        return False
+    removals = [e.time for e in events if e.state == state and not e.added]
+    if not removals:
+        return False
+    # Removing it in the same second as adding the next state is just a swap.
+    return not any(e.added and e.time == max(removals) for e in events)
+
+
+def withdrawal_note(state: str, current: Optional[str]) -> str:
+    now = f"`{PREFIX + current}`" if current else "no state"
+    return "\n".join([
+        COMMENT_MARKER,
+        f"**Apiary gatekeeper:** removing `{PREFIX + state}` did not withdraw it, because the issue has "
+        f"already moved on to {now}.",
+        "",
+        f"To stop work, apply `{PREFIX}blocked`, or move back by applying `{PREFIX + WITHDRAW_TO[state]}`.",
+    ])
 
 
 @dataclass(frozen=True)
@@ -203,7 +239,8 @@ def changes_for(result: Result, labels: Sequence[str]) -> Changes:
     # Explain only the labels being taken off because they were not allowed (latest reason each).
     reasons = {}
     for r in result.rejections:
-        if PREFIX + r.state in remove:
+        # A rejection that a later, valid application replaced is history, not news.
+        if PREFIX + r.state in remove and r.time > result.accepted_at.get(r.state, ""):
             reasons[r.state] = r
     comment = None
     if reasons:

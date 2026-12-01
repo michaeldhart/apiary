@@ -13,6 +13,7 @@ import gatekeeper  # noqa: E402
 
 REPO = "owner/hive"
 GOOD_CONFIG = {"approvers": ["owner"], "automation": ["github-actions[bot]"]}
+CREATED = "2025-12-01T00:00:00Z"
 
 
 def event(minute, label, actor="owner", added=True):
@@ -21,18 +22,31 @@ def event(minute, label, actor="owner", added=True):
             "label": {"name": label}}
 
 
-def page(events, labels, more=False, cursor=None, prs=(), author="owner"):
-    return {"repository": {"issue": {
-        "createdAt": "2026-01-01T09:00:00Z", "author": {"login": author},
-        "labels": {"nodes": [{"name": n} for n in labels]},
-        "closedByPullRequestsReferences": {"nodes": list(prs)},
-        "timelineItems": {"pageInfo": {"hasNextPage": more, "endCursor": cursor}, "nodes": events}}}}
+def page(events, labels, more=False, cursor=None, author="owner", ready=CREATED, approved=CREATED):
+    return {"repository": {
+        "ready": {"updatedAt": ready} if ready else None,
+        "approved": {"updatedAt": approved} if approved else None,
+        "issue": {
+            "createdAt": "2026-01-01T09:00:00Z", "author": {"login": author},
+            "labels": {"nodes": [{"name": n} for n in labels]},
+            "timelineItems": {"pageInfo": {"hasNextPage": more, "endCursor": cursor}, "nodes": events}}}}
+
+
+def pr(repo=REPO, fork=False, created="2026-01-01T09:30:00Z", closed=None, merged=None):
+    return {"createdAt": created, "closedAt": closed, "mergedAt": merged, "isCrossRepository": fork,
+            "repository": {"nameWithOwner": repo}}
+
+
+def pr_page(prs, more=False, cursor=None):
+    return {"repository": {"issue": {"closedByPullRequestsReferences": {
+        "pageInfo": {"hasNextPage": more, "endCursor": cursor}, "nodes": prs}}}}
 
 
 class FakeGitHub:
-    def __init__(self, pages, config=GOOD_CONFIG, delete_missing=False):
+    def __init__(self, pages, config=GOOD_CONFIG, delete_missing=False, prs=None):
         self.pages, self.config, self.delete_missing = list(pages), config, delete_missing
-        self.writes, self.queries = [], []
+        self.pr_pages = list(prs or [pr_page([])])
+        self.writes, self.queries, self.pr_queries, self.query_text = [], [], [], []
 
     def request(self, method, path, body=None, allow=()):
         if method == "GET" and path.endswith("/contents/.apiary/hive.json"):
@@ -48,6 +62,10 @@ class FakeGitHub:
         return {}
 
     def graphql(self, query, variables):
+        self.query_text.append(query)
+        if "closedByPullRequestsReferences" in query:
+            self.pr_queries.append(variables)
+            return self.pr_pages.pop(0) if len(self.pr_pages) > 1 else self.pr_pages[0]
         self.queries.append(variables)
         return self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]
 
@@ -58,9 +76,33 @@ def run(fake, switch="", **kw):
     return code, "\n".join(lines)
 
 
+def removed(fake):
+    return sorted(p.rsplit("/", 1)[1].replace("%3A", ":") for m, p, _ in fake.writes if m == "DELETE")
+
+
+def comments(fake):
+    return [body["body"] for m, p, body in fake.writes if p.endswith("/comments")]
+
+
 MISLABEL = page([event(0, "apiary:detected"), event(1, "apiary:triaged"), event(1, "apiary:detected", added=False),
                  event(2, "apiary:awaiting-approval")],
                 ["apiary:triaged", "apiary:awaiting-approval", "risk:R3"])
+
+VERIFYING = page([event(0, "apiary:detected"), event(1, "apiary:triaged"), event(2, "apiary:ready"),
+                  event(3, "apiary:planned"), event(4, "apiary:plan-approved"), event(5, "apiary:building"),
+                  event(6, "apiary:verifying")],
+                 ["apiary:verifying"] + [])
+
+
+def settled(events_page):
+    """The same page with every superseded state label already removed from the issue."""
+    nodes = events_page["repository"]["issue"]["timelineItems"]["nodes"]
+    for old in ["detected", "triaged", "ready", "planned", "plan-approved", "building"]:
+        nodes.append(event(7, f"apiary:{old}", "github-actions", added=False))
+    return events_page
+
+
+VERIFYING = settled(VERIFYING)
 
 
 class Run(unittest.TestCase):
@@ -72,14 +114,13 @@ class Run(unittest.TestCase):
             ("DELETE", "/repos/owner/hive/issues/5/labels/apiary%3Aawaiting-approval"),
             ("POST", "/repos/owner/hive/issues/5/comments"),
         ])
-        self.assertIn("apiary:awaiting-approval", fake.writes[-1][2]["body"])
+        self.assertIn("apiary:awaiting-approval", comments(fake)[0])
 
     def test_an_accepted_state_replaces_the_old_one(self):
         fake = FakeGitHub([page([event(0, "apiary:detected"), event(1, "apiary:triaged"), event(2, "apiary:ready")],
                                 ["apiary:detected", "apiary:triaged", "apiary:ready"])])
         run(fake)
-        self.assertEqual(sorted(p.rsplit("/", 1)[1] for m, p, _ in fake.writes if m == "DELETE"),
-                         ["apiary%3Adetected", "apiary%3Atriaged"])
+        self.assertEqual(removed(fake), ["apiary:detected", "apiary:triaged"])
         self.assertEqual([m for m, _, _ in fake.writes if m == "POST"], [])
 
     def test_a_withdrawn_gate_restores_the_previous_label(self):
@@ -132,6 +173,115 @@ class Run(unittest.TestCase):
         fake = FakeGitHub([MISLABEL], delete_missing=True)
         self.assertEqual(run(fake)[0], 0)
 
+    def test_labels_outside_apiary_are_ignored_in_the_history(self):
+        # "zzzzzz:" is as long as "apiary:", so a missing prefix check would read this as `ready`.
+        fake = FakeGitHub([page([event(0, "apiary:detected"), event(1, "zzzzzz:ready"), event(2, "ready")],
+                                ["apiary:detected", "zzzzzz:ready"])])
+        self.assertEqual(run(fake)[0], 0)
+        self.assertEqual(fake.writes, [])
+
+    def test_a_label_present_since_the_issue_was_opened_counts(self):
+        fake = FakeGitHub([page([event(1, "apiary:triaged")], ["apiary:detected", "apiary:triaged"],
+                                author="stranger")])
+        self.assertEqual(run(fake)[0], 0)
+        self.assertEqual(removed(fake), ["apiary:detected"])
+        self.assertEqual(comments(fake), [])
+
+    def test_a_renamed_gate_label_voids_the_approval(self):
+        events = [event(0, "apiary:detected"), event(0, "apiary:detected", added=False),
+                  event(1, "apiary:triaged"), event(2, "apiary:ready")]
+        for changed in ("2026-01-01T10:30:00Z", None):
+            with self.subTest(changed=changed):
+                fake = FakeGitHub([page(events, ["apiary:triaged", "apiary:ready"], ready=changed)])
+                run(fake)
+                self.assertEqual(removed(fake), ["apiary:ready"])
+                self.assertIn("cannot be trusted", comments(fake)[0])
+
+
+class GateLabelTimes(unittest.TestCase):
+    events = [event(0, "apiary:detected"), event(0, "apiary:detected", added=False), event(1, "apiary:triaged"),
+              event(2, "apiary:ready"), event(3, "apiary:planned"),
+              event(3, "apiary:ready", "github-actions", added=False),
+              event(3, "apiary:triaged", "github-actions", added=False), event(4, "apiary:plan-approved")]
+    labels = ["apiary:planned", "apiary:plan-approved"]
+
+    def test_each_gate_is_judged_by_its_own_label(self):
+        # Only the plan-approved label changed afterwards: only that approval is void.
+        fake = FakeGitHub([page(self.events, self.labels, approved="2026-01-01T10:30:00Z")])
+        run(fake)
+        self.assertEqual(removed(fake), ["apiary:plan-approved"])
+        untouched = FakeGitHub([page(self.events, self.labels)])
+        run(untouched)
+        self.assertEqual(removed(untouched), ["apiary:planned"])  # superseded, nothing void
+        self.assertEqual(comments(untouched), [])
+
+
+class PullRequestEvidence(unittest.TestCase):
+    def outcome(self, *prs):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page(list(prs))])
+        run(fake)
+        return "accepted" if not fake.writes else "rejected"
+
+    def test_a_pull_request_from_the_hive_counts(self):
+        self.assertEqual(self.outcome(pr()), "accepted")
+        self.assertEqual(self.outcome(pr(repo="Owner/Hive")), "accepted")
+
+    def test_pull_requests_anyone_could_open_do_not_count(self):
+        self.assertEqual(self.outcome(), "rejected")
+        self.assertEqual(self.outcome(pr(fork=True)), "rejected")
+        self.assertEqual(self.outcome(pr(repo="stranger/elsewhere")), "rejected")
+        self.assertEqual(self.outcome(pr(fork=True), pr(repo="stranger/hive", merged=CREATED)), "rejected")
+
+    def test_merged_needs_the_merge_time(self):
+        events = settled(page(VERIFYING["repository"]["issue"]["timelineItems"]["nodes"][:7], []))
+        nodes = events["repository"]["issue"]["timelineItems"]["nodes"]
+        nodes += [event(8, "apiary:verifying", "github-actions", added=False), event(9, "apiary:merged")]
+        events["repository"]["issue"]["labels"]["nodes"] = [{"name": "apiary:merged"}]
+        merged = pr(closed="2026-01-01T10:08:00Z", merged="2026-01-01T10:08:00Z")
+        fake = FakeGitHub([events], prs=[pr_page([merged])])
+        run(fake)
+        self.assertEqual(fake.writes, [])
+
+    def test_pull_requests_are_read_page_by_page(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([pr(fork=True)], more=True, cursor="p1"), pr_page([pr()])])
+        run(fake)
+        self.assertEqual([q["after"] for q in fake.pr_queries], [None, "p1"])
+        self.assertEqual(fake.writes, [])
+
+    def test_the_queries_ask_for_what_the_checks_need(self):
+        text = gatekeeper.QUERY + gatekeeper.PR_QUERY
+        for wanted in ("createdAt closedAt mergedAt isCrossRepository", "repository { nameWithOwner }",
+                       "includeClosedPrs: true", 'label(name: "apiary:ready") { updatedAt }',
+                       'label(name: "apiary:plan-approved") { updatedAt }'):
+            self.assertIn(wanted, text)
+
+
+def unlabeled(name, sender="owner"):
+    return {"action": "unlabeled", "label": {"name": name}, "sender": {"login": sender}}
+
+
+MOVED_ON = [event(0, "apiary:detected"), event(0, "apiary:detected", added=False), event(1, "apiary:triaged"),
+            event(2, "apiary:ready"), event(3, "apiary:planned"), event(3, "apiary:ready", "github-actions", added=False),
+            event(3, "apiary:triaged", added=False), event(4, "apiary:plan-approved"),
+            event(5, "apiary:building"), event(5, "apiary:planned", added=False),
+            event(8, "apiary:plan-approved", added=False)]
+
+
+class LateRemoval(unittest.TestCase):
+    def test_an_approver_is_told_a_late_removal_did_nothing(self):
+        fake = FakeGitHub([page(MOVED_ON, ["apiary:building"])])
+        run(fake, event=unlabeled("apiary:plan-approved"))
+        self.assertEqual(len(comments(fake)), 1)
+        self.assertIn("did not withdraw", comments(fake)[0])
+
+    def test_only_for_the_removal_that_triggered_the_run(self):
+        for trigger in (None, unlabeled("apiary:plan-approved", "github-actions[bot]"), unlabeled("type:bug"),
+                        {"action": "labeled", "label": {"name": "apiary:plan-approved"}, "sender": {"login": "owner"}}):
+            with self.subTest(trigger=trigger):
+                fake = FakeGitHub([page(MOVED_ON, ["apiary:building"])])
+                run(fake, event=trigger)
+                self.assertEqual(comments(fake), [])
+
 
 class ConfigAndMain(unittest.TestCase):
     def test_a_missing_or_bad_config_stops_before_any_change(self):
@@ -144,12 +294,13 @@ class ConfigAndMain(unittest.TestCase):
                 self.assertEqual(fake.writes, [])
 
     def test_main_reports_a_setup_problem_with_exit_2(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-            f.write("{}")  # an event with no issue
-        try:
-            self.assertEqual(gatekeeper.main({"GITHUB_EVENT_PATH": f.name}), 2)
-        finally:
-            os.unlink(f.name)
+        for content in ("{}", '{"issue": null}'):
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+                f.write(content)
+            try:
+                self.assertEqual(gatekeeper.main({"GITHUB_EVENT_PATH": f.name}), 2)
+            finally:
+                os.unlink(f.name)
 
 
 if __name__ == "__main__":

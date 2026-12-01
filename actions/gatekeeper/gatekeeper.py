@@ -22,13 +22,12 @@ CONFIG_PATH = ".apiary/hive.json"
 QUERY = """
 query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
+    ready: label(name: "apiary:ready") { updatedAt }
+    approved: label(name: "apiary:plan-approved") { updatedAt }
     issue(number: $number) {
       createdAt
       author { login }
       labels(first: 100) { nodes { name } }
-      closedByPullRequestsReferences(first: 50, includeClosedPrs: true) {
-        nodes { createdAt closedAt mergedAt }
-      }
       timelineItems(first: 100, after: $after, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) {
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -36,6 +35,19 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
           ... on LabeledEvent { createdAt actor { login } label { name } }
           ... on UnlabeledEvent { createdAt actor { login } label { name } }
         }
+      }
+    }
+  }
+}
+"""
+
+PR_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      closedByPullRequestsReferences(first: 50, after: $after, includeClosedPrs: true) {
+        pageInfo { hasNextPage endCursor }
+        nodes { createdAt closedAt mergedAt isCrossRepository repository { nameWithOwner } }
       }
     }
   }
@@ -96,6 +108,25 @@ def load_config(github, repo):
     return rules.Config(approvers=approvers, automation=automation)
 
 
+def read_pull_requests(github, repo, number):
+    """Pull requests that close the issue AND come from a branch of the hive itself.
+
+    A pull request from a fork, or in another repository, can be opened by anyone, so it is
+    never evidence.
+    """
+    owner, name = repo.split("/", 1)
+    prs, after = [], None
+    while True:
+        data = github.graphql(PR_QUERY, {"owner": owner, "name": name, "number": number, "after": after})
+        page = data["repository"]["issue"]["closedByPullRequestsReferences"]
+        for p in page["nodes"]:
+            if p["repository"]["nameWithOwner"].lower() == repo.lower() and not p["isCrossRepository"]:
+                prs.append(rules.PullRequest(p["createdAt"], p["closedAt"], p["mergedAt"]))
+        if not page["pageInfo"]["hasNextPage"]:
+            return prs
+        after = page["pageInfo"]["endCursor"]
+
+
 def read_issue(github, repo, number):
     owner, name = repo.split("/", 1)
     events, after = [], None
@@ -113,21 +144,37 @@ def read_issue(github, repo, number):
             break
         after = page["pageInfo"]["endCursor"]
     labels = [n["name"] for n in issue["labels"]["nodes"]]
-    prs = [rules.PullRequest(p["createdAt"], p["closedAt"], p["mergedAt"])
-           for p in issue["closedByPullRequestsReferences"]["nodes"]]
+    repository = data["repository"]
+    gate_changed = {state: (repository.get(alias) or {}).get("updatedAt")
+                    for state, alias in (("ready", "ready"), ("plan-approved", "approved"))}
+    prs = read_pull_requests(github, repo, number)
     author = (issue.get("author") or {}).get("login", "")
     events = rules.with_creation_label(events, labels, issue["createdAt"], author)
-    return events, labels, prs
+    return events, labels, prs, gate_changed
 
 
-def run(github, repo, number, switch="", attempts=4, wait=3.0, log=print):
+def removal_note(event, result, events, config):
+    """A comment, if the event is an approver removing a gate too late to withdraw it."""
+    if not event or event.get("action") != "unlabeled":
+        return None
+    name = (event.get("label") or {}).get("name", "")
+    if not name.startswith(rules.PREFIX):
+        return None
+    state = name[len(rules.PREFIX):]
+    sender = (event.get("sender") or {}).get("login", "")
+    if rules.ineffective_withdrawal(result, events, state, sender, config):
+        return rules.withdrawal_note(state, result.state)
+    return None
+
+
+def run(github, repo, number, switch="", event=None, attempts=4, wait=3.0, log=print):
     if switch.strip().lower() == "off":
         log("Gatekeeper is switched off (APIARY_GATEKEEPER=off). Nothing changed.")
         return 0
     config = load_config(github, repo)
 
     for attempt in range(1, attempts + 1):
-        events, labels, prs = read_issue(github, repo, number)
+        events, labels, prs, gate_changed = read_issue(github, repo, number)
         if rules.history_matches(events, labels):
             break
         log(f"Label history has not caught up with the labels (attempt {attempt} of {attempts}).")
@@ -137,9 +184,13 @@ def run(github, repo, number, switch="", attempts=4, wait=3.0, log=print):
         log("The label history never matched the labels. Nothing changed.")
         return 1
 
-    result = rules.replay(events, prs, config)
+    result = rules.replay(events, prs, config, gate_changed)
+    note = removal_note(event, result, events, config)
     changes = rules.changes_for(result, labels)
     log(f"Issue #{number}: state is {result.state or 'none'}.")
+    if note:
+        github.request("POST", f"/repos/{repo}/issues/{number}/comments", {"body": note})
+        log("Commented: removing that label did not withdraw the approval.")
     if not changes.add and not changes.remove:
         log("Labels already match. Nothing changed.")
         return 0
@@ -161,10 +212,11 @@ def run(github, repo, number, switch="", attempts=4, wait=3.0, log=print):
 def main(env=os.environ):
     try:
         with open(env["GITHUB_EVENT_PATH"]) as f:
-            number = json.load(f)["issue"]["number"]
+            event = json.load(f)
+        number = event["issue"]["number"]
         github = GitHub(env["GH_TOKEN"], env.get("GITHUB_API_URL") or "https://api.github.com")
-        return run(github, env["GITHUB_REPOSITORY"], number, env.get("APIARY_GATEKEEPER", ""))
-    except (GitHubError, KeyError, OSError, ValueError) as error:
+        return run(github, env["GITHUB_REPOSITORY"], number, env.get("APIARY_GATEKEEPER", ""), event)
+    except (GitHubError, KeyError, TypeError, OSError, ValueError) as error:
         print(f"::error::Apiary gatekeeper could not run: {error}")
         return 2
 

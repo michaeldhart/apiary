@@ -39,6 +39,8 @@ jobs:
 
 3. Add both files to the hive's protected files (changing them is risk tier `R3`).
 
+4. **Do not rename, recolor or edit `apiary:ready` or `apiary:plan-approved`.** The gatekeeper treats a changed gate label as tampering and voids approvals applied before the change.
+
 **Turn it off** without removing it: set the repository variable `APIARY_GATEKEEPER` to `off`.
 
 **Update it:** change the SHA in a pull request in the hive.

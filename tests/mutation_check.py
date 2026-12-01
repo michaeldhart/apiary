@@ -5,6 +5,7 @@
 A pattern that no longer matches the code is an error, so this list cannot silently rot.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -33,17 +34,47 @@ MUTANTS = [
     ("rules.py", "unexplained label accepted", "            if present:\n                return False\n", ""),
     ("rules.py", "old states not removed", "remove = [PREFIX + s for s in present if s not in desired]", "remove = []"),
     ("rules.py", "current state not restored", "add = [PREFIX + s for s in desired if s not in present]", "add = []"),
-    ("rules.py", "no explanation posted", "if PREFIX + r.state in remove:", "if False:"),
+    ("rules.py", "no explanation posted", "if PREFIX + r.state in remove and ", "if False and "),
     ("rules.py", "creation label forgotten", "if removed or PREFIX + \"detected\" in labels:", "if False:"),
     ("gatekeeper.py", "off switch ignored", 'if switch.strip().lower() == "off":', "if False:"),
     ("gatekeeper.py", "acts on a stale history", "if rules.history_matches(events, labels):", "if True:"),
-    ("gatekeeper.py", "only the first history page read", 'if not page["pageInfo"]["hasNextPage"]:', "if True:"),
+    ("gatekeeper.py", "only the first history page read", 'if not page["pageInfo"]["hasNextPage"]:\n            break', 'if True:\n            break'),
+    ("gatekeeper.py", "only the first pull request page read", 'if not page["pageInfo"]["hasNextPage"]:\n            return prs', 'if True:\n            return prs'),
+    ("gatekeeper.py", "pull requests from other repositories count", 'p["repository"]["nameWithOwner"].lower() == repo.lower() and ', ""),
+    ("gatekeeper.py", "pull requests from forks count", ' and not p["isCrossRepository"]:', ":"),
+    ("gatekeeper.py", "merge time ignored", 'p["closedAt"], p["mergedAt"]))', 'p["closedAt"], None))'),
+    ("gatekeeper.py", "closed pull requests not requested", "includeClosedPrs: true", "includeClosedPrs: false"),
+    ("gatekeeper.py", "wrong label checked for tampering", '("plan-approved", "approved")', '("plan-approved", "ready")'),
+    ("gatekeeper.py", "creation label not applied", 'events = rules.with_creation_label(events, labels, issue["createdAt"], author)', "pass"),
+    ("gatekeeper.py", "foreign labels read as states", "if label.startswith(rules.PREFIX):", "if True:"),
+    ("gatekeeper.py", "late-removal note on any event", 'if not event or event.get("action") != "unlabeled":', "if not event:"),
+    ("rules.py", "renamed gate labels trusted", "if changed is None or event.time < changed:", "if False:"),
+    ("rules.py", "missing gate label trusted", "if changed is None or event.time < changed:", "if changed is not None and event.time < changed:"),
+    ("rules.py", "replaced rejections explained", ' and r.time > result.accepted_at.get(r.state, ""):', ":"),
+    ("rules.py", "late removal not noticed", "    removals = [e.time for e in events if e.state == state and not e.added]\n    if not removals:", "    removals = []\n    if not removals:"),
+    ("rules.py", "a swap reported as a late removal", "return not any(e.added and e.time == max(removals) for e in events)", "return True"),
+    ("rules.py", "a working withdrawal reported", "if result.state in (state, WITHDRAW_TO[state]):", "if False:"),
+    ("rules.py", "bot removals reported", "if state not in WITHDRAW_TO or not config.is_approver(actor) or state not in result.passed:", "if state not in WITHDRAW_TO or state not in result.passed:"),
     ("gatekeeper.py", "empty approvers accepted", "if not approvers:", "if False:"),
     ("gatekeeper.py", "labels not removed", 'github.request("DELETE", f"{base}/labels/{urllib.parse.quote(label, safe=\'\')}", allow=(404,))', "pass"),
 ]
 
 
+def run_tests(source_dir):
+    env = dict(os.environ, GATEKEEPER_DIR=source_dir, PYTHONDONTWRITEBYTECODE="1")
+    done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE],
+                          capture_output=True, text=True, env=env, timeout=120)
+    ran = re.search(r"^Ran (\d+) tests", done.stderr, re.M)
+    return done.returncode, int(ran.group(1)) if ran else 0
+
+
 def main():
+    # A breakage only counts as caught if the whole suite ran and some test failed, so the
+    # unbroken code must pass first, and a mutant that cannot even be imported is an error.
+    code, expected = run_tests(SOURCE)
+    if code != 0 or not expected:
+        print("The tests do not pass on the unbroken code.")
+        return 1
     missed, stale = [], []
     for name, what, original, broken in MUTANTS:
         with tempfile.TemporaryDirectory() as work:
@@ -54,12 +85,19 @@ def main():
             if text.count(original) != 1:
                 stale.append(f"{what}: pattern found {text.count(original)} times in {name}")
                 continue
+            mutated = text.replace(original, broken)
+            try:
+                compile(mutated, name, "exec")
+            except SyntaxError:
+                stale.append(f"{what}: the broken code does not compile")
+                continue
             with open(path, "w") as f:
-                f.write(text.replace(original, broken))
-            env = dict(os.environ, GATEKEEPER_DIR=work, PYTHONDONTWRITEBYTECODE="1")
-            run = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE],
-                                 capture_output=True, text=True, env=env, timeout=120)
-            caught = run.returncode != 0
+                f.write(mutated)
+            code, ran = run_tests(work)
+            if ran != expected:
+                stale.append(f"{what}: only {ran} of {expected} tests ran, so it proves nothing")
+                continue
+            caught = code != 0
             print(f"{'caught' if caught else 'MISSED'}  {what}")
             if not caught:
                 missed.append(what)

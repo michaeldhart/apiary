@@ -384,6 +384,7 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - **Compliance** at work: audit trail and approval records should satisfy it by design.
 - **Sandbox escape is demonstrated, not theoretical** (Ona): agents route around denylists and sandboxes just to finish a task. Needs real isolation and egress control; see principle 14.
 - **Spec quality** is the main quality lever; under-specified issues produce rough output.
+- **Approvals are not bound to content:** an issue's text can change after a human approves it. Required before the Build agent exists (§10.3).
 - **Taste/UX blind spot**: no automated gate catches it; needs human dogfooding and a design reference.
 - **Upfront human cost**: expect days of full-time effort building the factory before the steady-state savings appear.
 - **Feature bloat** from cheap output.
@@ -622,7 +623,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 | `planned` | `ready` | factory or approver | |
 | `plan-approved` | `planned` | **approver only** | |
 | `building` | `plan-approved`, or `verifying` (fix loop) | factory or approver | |
-| `verifying` | `building` | factory or approver | an open PR that closes the issue |
+| `verifying` | `building` | factory or approver | an open PR from the hive's own branches that closes the issue |
 | `awaiting-approval` | `verifying` | factory or approver | an open PR that closes the issue |
 | `merged` | `building`, `verifying`, `awaiting-approval` | factory or approver | a merged PR that closes the issue |
 | `monitoring` | `merged` | factory or approver | |
@@ -632,12 +633,20 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 - **Moving back:** an approver may move to any state the issue already passed through (rework, correcting a slip), including leaving `blocked`. Withdrawing a gate is just removing `ready` or `plan-approved`, which returns the issue to the state before.
 - **Swapping labels** records an add and a remove in the same second, in either order; the add is read first.
 - **One state:** accepting a new state removes the old one, so a person only ever *adds* a label. `type:` and `risk:` labels are not managed.
+- **Pull request evidence** counts only for pull requests from branches of the hive repository itself. A fork's pull request, or one in another repository, can be opened by anyone.
+- **Tamper check on gates:** GitHub shows a label's *current* name on old history (tested 2026-11: both APIs, after a rename), so renaming another label into `apiary:ready` would forge an approval. A rename, edit or re-creation updates the label's changed time (also tested), so a human-gate event is trusted only if the gate label has not changed since. **Consequence:** editing the name, color or description of `apiary:ready` or `apiary:plan-approved` voids existing approvals on any issue that is re-checked.
+- **Late removal:** if an approver removes a gate after the issue has moved on, nothing is revoked; a comment says so and how to stop (`apiary:blocked`, or move back).
 - **Rejecting:** remove the offending label, restore the current state label if needed, and post one comment saying what was rejected and why (fixed wording; issue text is never read or executed).
 - **Off switch:** repository variable `APIARY_GATEKEEPER=off`.
 - **Permissions:** `issues: write`, `pull-requests: read`, `contents: read`. No secrets. Changes made with the default token do not retrigger workflows, so there are no loops.
 - **Reused later:** the same module answers "what state is this issue in, and did an approver pass the gate?" for Build's claim-time check (§2.0).
 
-**Limits.** It corrects after the fact (a wrong label is visible briefly). It cannot tell an interactive Claude session using the owner's token from the owner: it catches mistakes, not impersonation, until automated runs have their own identity (D15).
+**Limits.**
+- It corrects after the fact (a wrong label is visible briefly). It cannot tell an interactive Claude session using the owner's token from the owner: it catches mistakes, not impersonation, until automated runs have their own identity (D15).
+- **Labels applied with a workflow's default token start no run**, so they are not checked until another label event. **Anything that acts on a state must replay the history itself, not trust the label** (Build's claim check, slice 6). Revisit when factory workflows apply labels (slice 3).
+- **An approval is not bound to the issue's text.** On a public repository an outside author can edit the body after `ready` or `plan-approved`. **This must be solved before Build exists.**
+- History is judged against today's pull request links and approver list: unlinking a pull request, or changing an approver's login, can move an issue back.
+- Tampering that leaves the history not matching the labels makes the run fail and change nothing; the owner sees a failed run.
 
 **Files (planned).** `apiary`: `actions/gatekeeper/` (`action.yml`, `rules.py`, `gatekeeper.py`), `tests/`, a CI workflow. Hive: `.github/workflows/apiary-gatekeeper.yml`, `.apiary/hive.json`, and both added to its protected files.
 
