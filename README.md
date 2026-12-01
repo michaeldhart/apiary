@@ -6,7 +6,7 @@ Themed as an apiary: target projects are **hives**, agents are **workers**, work
 
 ## Status
 
-**Planning phase. No code yet.** The current work is philosophy and strategy:
+**Automating in small slices** (PLAN.md §10). First: the [gatekeeper](actions/gatekeeper/), which keeps issue state labels valid and human gates human-only. The planning work behind it:
 
 1. Define the full loop (Detection, Triage, Plan, Build, Verify, Human Approval, Deploy, Refinement, Monitoring).
 2. Choose the tools that move and track work through the loop.
