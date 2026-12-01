@@ -417,7 +417,11 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - [x] Audited `eyes-on-hawkeye` and drafted its hive profile (D18).
 - [x] Hawkeye gates landed: PR CI, `main` ruleset, `CLAUDE.md` split with an Apiary section, `init.sh` (PR #1, 2026-11-12).
 - [x] Hawkeye PDF hash check, smoke test and daily live-site monitor landed (PR #2, 2026-11-13).
-- [ ] Finish the rest of the onboarding checklist in `hives/eyes-on-hawkeye.md`: external-link and accessibility checks, labels/forms/Projects board, credential secret, first tasks.
+- [x] First factory task run by hand end to end on `eyes-on-hawkeye` (issue #4, PR #5: automated accessibility check; retrospective in §9).
+- [ ] Finish the rest of the onboarding checklist in `hives/eyes-on-hawkeye.md`: external-link check, the Claude credential secret, more tasks.
+- [x] Follow-up for the review findings from run 1: `eyes-on-hawkeye` issue #7, PR #8 (run 2, §9).
+- [ ] Remaining accessibility findings: `eyes-on-hawkeye` issue #10 (untriaged).
+- [ ] Apply the run 2 lessons (§9): size rules at Triage, state-transition checks, a run record that captures cost.
 - [ ] The owner sets GitHub notifications for new issues in `eyes-on-hawkeye` (D19).
 - [ ] Set the Triage graduation thresholds (§2.2) once there is agreement data.
 - [x] Pick a naming theme: Apiary (D5, §8).
@@ -518,3 +522,52 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 
 - TODO: confirm the ambiguous domains with a registrar lookup, and run the trademark search if the project goes beyond personal/internal use.
 - DONE: folder renamed to `apiary`; private GitHub repo `apiary`. The owner is not worried about collisions since this is an internal tool, so the qualified-name suggestion above is optional.
+
+---
+
+## 9. Run retrospectives
+
+*One entry per factory run (hand-run until the automation exists). Facts first, then lessons that change the design.*
+
+### Run 1: `eyes-on-hawkeye` issue #4, automated accessibility check (PR #5)
+
+**What happened** (all times UTC; the owner applied every human gate)
+- **Detection and Triage:** issue filed 2026-11-15 23:01 in the change form's layout; Claude posted a triage proposal (chore, `R3` by the path rule because it adds a workflow, size M, ready). The owner applied `ready` 12 minutes later with no field changed: **Triage agreed = Yes** (1 of 1).
+- **Plan:** posted at 23:14; approved as written at 23:19 (toolchain, owner-only exceptions file, runs inside the required `checks` job).
+- **Build:** self-test committed first, then the audit. Baseline on `main`: 52 audits, zero violations, so the planned "split if more than ~10 violations" checkpoint was not needed.
+- **Verify:** CI green on the PR (about 90 s for the job, of which the new steps add 76 s); a throwaway draft PR with a deliberate violation went red on exactly the accessibility step. An **independent fresh-context review** (a read-only agent with no memory of building it) was run **after** the owner had merged: 0 blocking findings, 10 others.
+- **Approval and deploy:** merged 2026-11-20 20:38 with admin bypass (the owner authored the PR through their own token, so could not approve it); deploy and post-deploy smoke test passed.
+- **Elapsed:** about 5 days, almost all of it waiting between human gates; machine and CI time was minutes.
+
+**What the independent review found** (verified by spot-checks against the merged code): the check genuinely works, but (a) the exceptions mechanism has loopholes (`review_by` is not validated as a date or capped; the substring `selector`/`html` match and `path: "*"` allow broad exceptions; `reason` can be one character); (b) the package manifests for the toolchain are not in the hive's protected-files list, so a task could change pinned versions; (c) the self-test does not exercise the audit loop or the exceptions logic, so the plan's "asserts the exit code" was only partly true; (d) the audit loads a third-party script (the analytics counter) in a production build and waits on it; (e) navigation does not check HTTP status; (f) the CI step has no readiness poll for its local server and the job has no `timeout-minutes`; (g) minor: Node version pinning is inconsistent, `npm ci` could use `--ignore-scripts`, axe's "needs review" results are ignored without saying so.
+
+**Lessons that change the design**
+1. **Independent review earned its place.** CI was green, the self-test passed, and my own negative tests caught one bug, yet a cold reviewer still found four confirmed should-fix items in the gate itself. This is direct evidence for principle 19.
+2. **Order matters.** The owner merged before the review finished, and in a hand-run nothing prevented it. In the real loop `apiary:awaiting-approval` must be set only after the reviewer has posted, and the reviewer's verdict should be a visible status, so an early merge is a conscious bypass.
+3. **A gate's own tests should cover its full path,** not just its core primitive: the self-test should drive the same code that sets the exit code, including exceptions. Add this to the Verify station's expectations for any gate a task adds.
+4. **Production builds pull in third-party scripts.** Browser-based checks should block external origins (hermetic runs) or build with a non-production environment.
+5. **Gate files include their dependency manifests.** Path rules for a gate should cover the whole directory (`scripts/a11y/**`), not individual files.
+6. **Harness friction:** the app's PR tracking could not be bound because the auto-mode classifier denied the tool, so CI status had to be read explicitly. All actions appear under the owner's token until D15 exists, so claim-time validation of human-only labels was not truly exercised.
+7. **The triage and plan stages worked as designed:** two human gates, each answered within minutes of being posted. The state labels, issue forms, board auto-add and the Triage-agreed field all behaved as intended.
+
+### Run 2: `eyes-on-hawkeye` issue #7, harden the accessibility check (PR #8)
+
+**What happened** (UTC; the owner applied every human gate)
+- **Triage and Plan:** filed 2026-11-20 as the follow-up to run 1's review; proposed `R3`, size **M**, ready. Accepted unchanged (**Triage agreed = Yes**, 2 of 2). Plan approved the same day.
+- **Gate mix-up:** the owner first applied `apiary:awaiting-approval` instead of `apiary:plan-approved`. Claude had already moved the issue to `building` before checking the label, then reverted it; no build work started until `plan-approved` was on.
+- **Build:** refactor plus a full-path self-test committed first (11 of 18 cases failing by design), then the hardening, then CI and docs. **The plan's assumption that the site loads nothing external was wrong** (search loads Lunr from cdnjs); the check caught it (48 audits instead of 52) and one exact URL was allowlisted, flagged to the owner.
+- **Verify, review 1** (of the third commit): approve with changes. Mutation testing showed most exception logic could be broken with the self-test still green. Fix loop 1 followed.
+- **Verify, review 2** (of the fix commit): **request changes.** The fix had introduced a blocker: approving any exception would have turned CI red. This was the second and last fix loop allowed, so it went to the owner, who chose targeted fixes; the rest became issue #10. The final commit had **no independent review**.
+- **Approval and deploy:** merged 2026-12-01 00:24 with admin bypass. Final CI: self-test 64 of 64, 52 audits, zero violations; accessibility work adds about 2 min 20 s (limit was about 2.5 min).
+- **Elapsed:** about 10 days, mostly between sessions. **Cost was not measured** (no run record captured tokens or dollars).
+
+**Lessons that change the design**
+1. **Triage agreement is not triage accuracy.** Size M was accepted and was wrong: three rules areas, two fix loops, a follow-up. The auto-triage threshold (§2.2) must also compare proposals with what the run turned out to need (size, loops, escalation), not only whether the owner changed a field.
+2. **Split hardening work.** A change to a gate that also grows its tests should be split (rules, test harness, environment) so each review is small. Treat "adds more test code than product code to a gate" as a size signal.
+3. **The two-loop cap worked.** It forced an explicit owner decision (targeted fixes, defer the rest) instead of an open-ended cycle. Keep it. Review should cover the final commit; when it cannot, say so in the approval packet, as was done here.
+4. **Each fix needs its own check.** The worst defect of the run came from a fix, not the first build.
+5. **Mutation testing is a strong verifier for gate changes.** "The self-test passes" proved little; "each deliberate breakage turns it red" did. Add it to Verify for any change to a gate.
+6. **Plan assumptions need checking.** A plan that states facts about the system ("loads nothing external") should show how they were checked.
+7. **State transitions need enforcement.** A mislabel nearly started Build on the wrong gate: reject `awaiting-approval` with no PR, and `building` without a human-applied `plan-approved`.
+8. **Authoritative checks belong in CI.** Long local runs on the developer machine stalled and produced false failures; CI settled them. A background hang in the author's own test code (a blocking spawn) was also only found by running it.
+

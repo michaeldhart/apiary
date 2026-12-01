@@ -21,7 +21,7 @@ Measured on a fresh clone in a throwaway directory (2026-11-12):
 | Fresh clone goes green | ✅ | About 30 s, no warnings. |
 | CI on pull requests | ✅ | Added in PR #1: `ci.yml` job `checks` runs both check scripts and a warning-free production build on every PR. (Before that, `pages.yml` ran only on push to `main`.) |
 | Branch ruleset on `main` | ✅ | Active since 2026-11-12 (see §9). Available because the repo is public; the free-plan limit in D16 does not apply here. |
-| Automated tests | ✅ | Two registry/translation checks and the PDF hash check gate every PR and every deploy; the build must be warning-free (PR #1, PR #2). Still missing: an external-link check and automated accessibility checks (the CLAUDE.md "zero axe violations" standard is audited by hand). |
+| Automated tests | ✅ | Two registry/translation checks, the PDF hash check and an axe-core accessibility check (52 audits: pages x English/Spanish x light/dark, plus the timeline with a record selected, search results and the open mobile menu; hardened in PR #8, with a self-test that exercises the real command line) gate every PR (PRs #1, #2, #5, #8). The `checks` job takes about 2 min 50 s. Still missing: an external-link check beyond the timeline. |
 | Behavioral/visual checks | ⚠ | Manual preview and an axe-core procedure in CLAUDE.md. |
 | Smoke test after deploy | ✅ | `scripts/smoke_test.py` runs against the built site on every PR, against the live site after every deploy, and daily via `monitor.yml` (PR #2). |
 | Init script | ✅ | `init.sh` (PR #1). |
@@ -49,7 +49,7 @@ Tiers measure **blast radius, not file type**. Here prose is the sensitive part:
 | `index.md`, `es/index.md` ("What the Records Show So Far") | **R3** | Wording was approved line by line; agents may only **propose** edits, listed for approval. |
 | `about.md`, `es/about.md`, `contact.md`, `es/contact.md` | **R3** | Carries the AI, analytics and privacy disclosures. |
 | `_config.yml` | **R3** | Analytics code, contact form, overview-date markers. A document-ingest task may change only `overview_through` and `overview_reviewed`, together with an overview change the owner approves. |
-| `.github/workflows/**`, `scripts/check_people.py`, `scripts/check_i18n.py`, `CLAUDE.md`, `docs/**`, `.claude/**` | **R3** | These are the factory's gates and context (principle 4). Convention changes are proposed in a PR description, not edited by the task. |
+| `.github/workflows/**`, `scripts/check_people.py`, `scripts/check_i18n.py`, `scripts/a11y/**` (the checker, its exceptions file, package manifests and `.npmrc`), `CLAUDE.md`, `docs/**`, `.claude/**` | **R3** | These are the factory's gates and context (principle 4). Convention changes are proposed in a PR description, not edited by the task. The hive's `CLAUDE.md` lists the same paths (PR #8). |
 | `docs/content-state.md` | **R3** (as part of an ingest) | The one `docs/` file an ingest task updates (content table and counts). |
 | New files in `assets/documents/**` | **R3** | Only through the ingest skill/script; the hash is computed by the script. |
 
@@ -68,7 +68,7 @@ Tiers measure **blast radius, not file type**. Here prose is the sensitive part:
 | Link rot and PDF integrity | Scheduled checks (see §8) | R1 |
 
 ## 6. Verify (PLAN.md §2.5)
-- **Required checks on every PR (landed):** the two check scripts; the **PDF hash check**; a production build with zero warnings; and a **smoke test of the built site**, whose timeline-link check would have caught the recent bug where PDF links were cut off at the first hyphen. *Still to add:* an internal link check beyond the timeline (for example html-proofer) and an **axe-core accessibility pass** over the main page types in both color schemes.
+- **Required checks on every PR (landed):** the two check scripts; the **PDF hash check**; a production build with zero warnings; a **smoke test of the built site**, whose timeline-link check would have caught the recent bug where PDF links were cut off at the first hyphen; and the **axe-core accessibility check** (PRs #5 and #8; needs Node 22.12 or newer; hermetic except the site's search library on cdnjs, so a CDN outage can fail it). *Still to add:* an internal link check beyond the timeline (for example html-proofer).
 - **Evaluator (behavioral):** serve the built site and exercise the timeline (keyboard and click), search in both languages, a document page, a people page, the language switch, in light and dark.
 - **Reviewer focus:** every factual statement attributed to who made it; quotes and dates exact and checked against the source page image; no new personal contact details in text; AI disclosure present in any new view that shows a summary; Spanish twin present and matching the Spanish style rules; no generated claim of fact beyond what the records show.
 
@@ -110,7 +110,11 @@ Items marked **(R3)** touch gates or context, so the owner (with Claude, interac
 - [x] Apiary section in `CLAUDE.md`, split into a short index plus on-demand docs (PR #1).
 - [x] `init.sh` (PR #1).
 - [x] Smoke test and PDF hash check scripts and workflows (PR #2).
-- [ ] Add an external-link check and an axe-core accessibility pass **(R3, workflows)**.
+- [x] Automated axe-core accessibility check in CI (issue #4, PR #5; the first hand-run task, see PLAN.md §9).
+- [ ] Add an external-link check **(R3, workflows)**.
+- [x] Follow-up from the first run's independent review (issue #7, PR #8; PLAN.md §9 run 2).
+- [ ] Remaining accessibility-check findings (issue #10).
+- [ ] Note for the owner: visitors' search depends on a third-party CDN (Lunr from cdnjs); self-hosting it would remove that.
 - [x] Labels created (14 `apiary:` states, 4 `risk:`, 3 `type:`).
 - [x] Issue forms merged (PR #3).
 - [x] Projects board created (project #1), repo linked, fields added.
