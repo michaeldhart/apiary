@@ -1,0 +1,8 @@
+name: Apiary gatekeeper (spike)
+description: Spike - prove a pinned composite action can run its own files from another repository.
+runs:
+  using: composite
+  steps:
+    - name: Run a file that ships with the action
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/spike.py"
