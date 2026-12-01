@@ -234,6 +234,29 @@ class TamperedGateLabels(unittest.TestCase):
         self.assertEqual(replay(history + back, gate_changed={"ready": "2026-01-01T10:06:00Z"}).state, "triaged")
 
 
+class VoidedByGateChange(unittest.TestCase):
+    edited = {"ready": "2026-01-01T11:00:00Z", "plan-approved": UNCHANGED["plan-approved"]}
+    finished = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "planned"), at(4, "plan-approved"),
+                at(5, "building", BOT)]
+
+    def voided(self, events, gates):
+        return rules.voided_by_gate_change(replay(events, gate_changed=gates), events, [], CONFIG)
+
+    def test_an_edit_that_would_rewrite_finished_work_is_reported(self):
+        message = self.voided(self.finished, self.edited)
+        for text in ("cannot be trusted", "`building`", "`triaged`", "apply the gate label"):
+            self.assertIn(text, message)
+
+    def test_nothing_to_report_when_the_outcome_is_the_same(self):
+        self.assertIsNone(self.voided(self.finished, UNCHANGED))
+        self.assertIsNone(self.voided([at(0, "detected"), at(1, "triaged"), at(2, "ready", BOT)], self.edited))
+
+    def test_applying_the_gate_again_resumes_normal_handling(self):
+        again = self.finished + [Event("2026-01-01T11:05:00Z", True, "ready", OWNER)]
+        self.assertIsNone(self.voided(again, self.edited))
+        self.assertEqual(replay(again, gate_changed=self.edited).state, "ready")
+
+
 class LateWithdrawal(unittest.TestCase):
     moved_on = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "planned"), at(4, "plan-approved"),
                 at(5, "building", BOT)]
@@ -255,6 +278,13 @@ class LateWithdrawal(unittest.TestCase):
         never = [at(0, "detected"), at(1, "triaged"), at(2, "ready", added=False)]
         self.assertFalse(self.note_for(never, "ready"))
         self.assertFalse(self.note_for(self.moved_on + [at(6, "planned", added=False)], "planned"))
+
+    def test_only_the_latest_removal_of_that_label_counts(self):
+        events = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "planned"),
+                  at(3, "ready", "github-actions", added=False),  # an earlier removal, part of a swap
+                  at(4, "plan-approved"), at(6, "ready", BOT), at(8, "ready", added=False),
+                  at(9, "building", BOT), at(9, "plan-approved", "github-actions", added=False)]
+        self.assertTrue(self.note_for(events, "ready"))
 
     def test_the_note_says_how_to_stop(self):
         note = rules.withdrawal_note("ready", "building")

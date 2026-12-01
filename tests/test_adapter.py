@@ -187,15 +187,16 @@ class Run(unittest.TestCase):
         self.assertEqual(removed(fake), ["apiary:detected"])
         self.assertEqual(comments(fake), [])
 
-    def test_a_renamed_gate_label_voids_the_approval(self):
+    def test_a_changed_gate_label_changes_nothing_and_fails_the_run(self):
         events = [event(0, "apiary:detected"), event(0, "apiary:detected", added=False),
                   event(1, "apiary:triaged"), event(2, "apiary:ready")]
         for changed in ("2026-01-01T10:30:00Z", None):
             with self.subTest(changed=changed):
                 fake = FakeGitHub([page(events, ["apiary:triaged", "apiary:ready"], ready=changed)])
-                run(fake)
-                self.assertEqual(removed(fake), ["apiary:ready"])
-                self.assertIn("cannot be trusted", comments(fake)[0])
+                code, out = run(fake)
+                self.assertEqual((code, fake.writes), (1, []))
+                self.assertIn("::error::", out)
+                self.assertIn("cannot be trusted", out)
 
 
 class GateLabelTimes(unittest.TestCase):
@@ -208,8 +209,9 @@ class GateLabelTimes(unittest.TestCase):
     def test_each_gate_is_judged_by_its_own_label(self):
         # Only the plan-approved label changed afterwards: only that approval is void.
         fake = FakeGitHub([page(self.events, self.labels, approved="2026-01-01T10:30:00Z")])
-        run(fake)
-        self.assertEqual(removed(fake), ["apiary:plan-approved"])
+        code, out = run(fake)
+        self.assertEqual((code, fake.writes), (1, []))
+        self.assertIn("`apiary:plan-approved` was", out)
         untouched = FakeGitHub([page(self.events, self.labels)])
         run(untouched)
         self.assertEqual(removed(untouched), ["apiary:planned"])  # superseded, nothing void
@@ -249,11 +251,17 @@ class PullRequestEvidence(unittest.TestCase):
         self.assertEqual(fake.writes, [])
 
     def test_the_queries_ask_for_what_the_checks_need(self):
-        text = gatekeeper.QUERY + gatekeeper.PR_QUERY
-        for wanted in ("createdAt closedAt mergedAt isCrossRepository", "repository { nameWithOwner }",
-                       "includeClosedPrs: true", 'label(name: "apiary:ready") { updatedAt }',
-                       'label(name: "apiary:plan-approved") { updatedAt }'):
-            self.assertIn(wanted, text)
+        for query, wanted in (
+            (gatekeeper.PR_QUERY, "createdAt closedAt mergedAt isCrossRepository repository { nameWithOwner }"),
+            (gatekeeper.PR_QUERY, "after: $after, includeClosedPrs: true"),
+            (gatekeeper.PR_QUERY, "pageInfo { hasNextPage endCursor }"),
+            (gatekeeper.QUERY, "after: $after, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]"),
+            (gatekeeper.QUERY, "pageInfo { hasNextPage endCursor }"),
+            (gatekeeper.QUERY, 'ready: label(name: "apiary:ready") { updatedAt }'),
+            (gatekeeper.QUERY, 'approved: label(name: "apiary:plan-approved") { updatedAt }'),
+        ):
+            with self.subTest(wanted=wanted):
+                self.assertIn(wanted, query)
 
 
 def unlabeled(name, sender="owner"):
@@ -284,6 +292,20 @@ class LateRemoval(unittest.TestCase):
 
 
 class ConfigAndMain(unittest.TestCase):
+    def test_main_hands_the_triggering_event_to_the_run(self):
+        fake = FakeGitHub([page(MOVED_ON, ["apiary:building"])])
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(dict(unlabeled("apiary:plan-approved"), issue={"number": 5}), f)
+        real = gatekeeper.GitHub
+        gatekeeper.GitHub = lambda *args: fake
+        try:
+            code = gatekeeper.main({"GITHUB_EVENT_PATH": f.name, "GH_TOKEN": "t", "GITHUB_REPOSITORY": REPO})
+        finally:
+            gatekeeper.GitHub = real
+            os.unlink(f.name)
+        self.assertEqual(code, 0)
+        self.assertIn("did not withdraw", comments(fake)[0])
+
     def test_a_missing_or_bad_config_stops_before_any_change(self):
         for config in (None, "{not json", {}, {"approvers": []}, {"approvers": "owner"},
                        {"approvers": [""]}, {"approvers": ["owner"], "automation": "bot"}):

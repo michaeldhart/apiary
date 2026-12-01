@@ -185,6 +185,10 @@ def run(github, repo, number, switch="", event=None, attempts=4, wait=3.0, log=p
         return 1
 
     result = rules.replay(events, prs, config, gate_changed)
+    voided = rules.voided_by_gate_change(result, events, prs, config)
+    if voided:
+        log(f"::error::Apiary gatekeeper changed nothing on issue #{number}: {voided}")
+        return 1
     note = removal_note(event, result, events, config)
     changes = rules.changes_for(result, labels)
     log(f"Issue #{number}: state is {result.state or 'none'}.")

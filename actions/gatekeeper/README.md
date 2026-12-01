@@ -39,7 +39,7 @@ jobs:
 
 3. Add both files to the hive's protected files (changing them is risk tier `R3`).
 
-4. **Do not rename, recolor or edit `apiary:ready` or `apiary:plan-approved`.** The gatekeeper treats a changed gate label as tampering and voids approvals applied before the change.
+4. **Do not rename, recolor or edit `apiary:ready` or `apiary:plan-approved`.** The gatekeeper treats a changed gate label as tampering and voids approvals applied before the change. It will not undo work on that basis: the run fails with the reason, and applying the gate label to the issue again resumes normal handling.
 
 **Turn it off** without removing it: set the repository variable `APIARY_GATEKEEPER` to `off`.
 

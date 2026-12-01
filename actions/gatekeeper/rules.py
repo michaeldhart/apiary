@@ -128,7 +128,8 @@ def evaluate(current: Optional[str], passed: Set[str], event: Event, prs: Sequen
         return f"`{label}` cannot follow {now}"
     kind = EVIDENCE.get(new)
     if kind and not has_evidence(kind, event.time, prs):
-        return f"`{label}` needs {'a merged' if kind == 'merged' else 'an open'} pull request that closes this issue"
+        which = "a merged" if kind == "merged" else "an open"
+        return f"`{label}` needs {which} pull request from this repository's branches that closes this issue"
     return None
 
 
@@ -227,6 +228,24 @@ class Changes:
 
 
 COMMENT_MARKER = "<!-- apiary-gatekeeper -->"
+
+
+def voided_by_gate_change(result: Result, events: Sequence[Event], prs: Sequence[PullRequest],
+                          config: Config) -> Optional[str]:
+    """Why nothing should be rewritten, if distrusting a changed gate label changes the outcome.
+
+    Rewriting labels then would undo finished work on the strength of one label edit, so the
+    adapter leaves the issue alone and fails loudly instead. Once an approver applies the gate
+    again, the two outcomes agree and normal handling resumes.
+    """
+    unchanged = {state: "" for state in HUMAN_ONLY}
+    trusting = replay(events, prs, config, unchanged)
+    if trusting.state == result.state:
+        return None
+    reasons = [r.reason for r in result.rejections if "cannot be trusted" in r.reason]
+    why = reasons[-1] if reasons else "a gate label changed after it was applied here"
+    return (f"{why}. Labels would go from `{trusting.state or 'none'}` to `{result.state or 'none'}`. "
+            "If you edited the label on purpose, apply the gate label to this issue again.")
 
 
 def changes_for(result: Result, labels: Sequence[str]) -> Changes:

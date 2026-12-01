@@ -624,8 +624,8 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 | `plan-approved` | `planned` | **approver only** | |
 | `building` | `plan-approved`, or `verifying` (fix loop) | factory or approver | |
 | `verifying` | `building` | factory or approver | an open PR from the hive's own branches that closes the issue |
-| `awaiting-approval` | `verifying` | factory or approver | an open PR that closes the issue |
-| `merged` | `building`, `verifying`, `awaiting-approval` | factory or approver | a merged PR that closes the issue |
+| `awaiting-approval` | `verifying` | factory or approver | an open PR from the hive's own branches that closes the issue |
+| `merged` | `building`, `verifying`, `awaiting-approval` | factory or approver | a merged PR from the hive's own branches that closes the issue |
 | `monitoring` | `merged` | factory or approver | |
 | `reverted` | `merged`, `monitoring` | factory or approver | |
 | `blocked` | any state | factory or approver | |
@@ -634,7 +634,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 - **Swapping labels** records an add and a remove in the same second, in either order; the add is read first.
 - **One state:** accepting a new state removes the old one, so a person only ever *adds* a label. `type:` and `risk:` labels are not managed.
 - **Pull request evidence** counts only for pull requests from branches of the hive repository itself. A fork's pull request, or one in another repository, can be opened by anyone.
-- **Tamper check on gates:** GitHub shows a label's *current* name on old history (tested 2026-11: both APIs, after a rename), so renaming another label into `apiary:ready` would forge an approval. A rename, edit or re-creation updates the label's changed time (also tested), so a human-gate event is trusted only if the gate label has not changed since. **Consequence:** editing the name, color or description of `apiary:ready` or `apiary:plan-approved` voids existing approvals on any issue that is re-checked.
+- **Tamper check on gates:** GitHub shows a label's *current* name on old history (tested 2026-11: both APIs, after a rename), so renaming another label into `apiary:ready` would forge an approval. A rename, edit or re-creation updates the label's changed time (also tested), so a human-gate event is trusted only if the gate label has not changed since. **Consequence:** editing the name, color or description of `apiary:ready` or `apiary:plan-approved` voids existing approvals. When voiding one would change an issue's state, the gatekeeper **changes nothing and fails the run** with the reason, rather than undoing finished work; applying the gate label to that issue again resumes normal handling. A forged label can therefore stay visible until someone looks, so consumers must replay the history, not trust the label.
 - **Late removal:** if an approver removes a gate after the issue has moved on, nothing is revoked; a comment says so and how to stop (`apiary:blocked`, or move back).
 - **Rejecting:** remove the offending label, restore the current state label if needed, and post one comment saying what was rejected and why (fixed wording; issue text is never read or executed).
 - **Off switch:** repository variable `APIARY_GATEKEEPER=off`.
@@ -645,6 +645,8 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 - It corrects after the fact (a wrong label is visible briefly). It cannot tell an interactive Claude session using the owner's token from the owner: it catches mistakes, not impersonation, until automated runs have their own identity (D15).
 - **Labels applied with a workflow's default token start no run**, so they are not checked until another label event. **Anything that acts on a state must replay the history itself, not trust the label** (Build's claim check, slice 6). Revisit when factory workflows apply labels (slice 3).
 - **An approval is not bound to the issue's text.** On a public repository an outside author can edit the body after `ready` or `plan-approved`. **This must be solved before Build exists.**
+- A pull request from a fork never counts, even after a maintainer merges it.
+- The late-removal comment depends on the one triggering run; if GitHub replaces a queued run with a newer one, the comment is not posted (the labels are still correct).
 - History is judged against today's pull request links and approver list: unlinking a pull request, or changing an approver's login, can move an issue back.
 - Tampering that leaves the history not matching the labels makes the run fail and change nothing; the owner sees a failed run.
 
