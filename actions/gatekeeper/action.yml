@@ -1,0 +1,20 @@
+name: Apiary gatekeeper
+description: Keeps a hive issue's apiary state label valid, and human gates human-only (PLAN.md section 10.3).
+inputs:
+  switch:
+    description: Set to "off" to disable without removing the workflow (usually the APIARY_GATEKEEPER variable).
+    required: false
+    default: ""
+  github-token:
+    description: Token with issues write, pull requests read and contents read.
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Check and correct the issue's state label
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_GATEKEEPER: ${{ inputs.switch }}
+      run: python3 "$GITHUB_ACTION_PATH/gatekeeper.py"

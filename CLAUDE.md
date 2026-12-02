@@ -8,7 +8,11 @@ Apiary is an internal **software factory**: a pipeline of narrow agents and auto
 
 ## Current phase
 
-**Planning only. There is no code yet.** Do not scaffold applications, install dependencies or choose a tech stack unless the owner asks. The work right now is philosophy and strategy, tracked in [PLAN.md](PLAN.md).
+**Building the automation in small slices** (PLAN.md §10). Design and decisions are still tracked in [PLAN.md](PLAN.md). Build only the slice the owner has approved; don't start the next one, add dependencies or change the tech stack without asking.
+
+- Factory code is **Python with no dependencies** (D21), shipped as composite actions that hives pin by commit (D22).
+- Code is a **gate**: change it on a branch and a pull request, never directly on `main`. Docs may still be committed directly when the owner asks.
+- Before opening a pull request, run `python3 -m unittest discover -s tests` and `python3 tests/mutation_check.py`. A change to a rule needs a test that fails without it, and a mutant in the mutation check.
 
 ## Where things are
 
@@ -16,6 +20,8 @@ Apiary is an internal **software factory**: a pipeline of narrow agents and auto
 - [SOURCE-NOTES.md](SOURCE-NOTES.md): detailed per-source notes behind PLAN.md §1.2.
 - [hives/](hives/): per-repo hive profiles (`_template.md`, `eyes-on-hawkeye.md`): path-to-tier rules, readiness, verify, deploy, monitoring, onboarding checklist.
 - [README.md](README.md): short overview.
+- [actions/gatekeeper/](actions/gatekeeper/): the gatekeeper action. `rules.py` is the pure rules; `gatekeeper.py` talks to GitHub; its README says how a hive installs it.
+- [tests/](tests/): unit tests, real label histories as fixtures, and the mutation check.
 
 ## Working conventions
 

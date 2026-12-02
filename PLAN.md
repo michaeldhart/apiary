@@ -25,10 +25,14 @@ Status: **draft 0.1** (2026-11-10)
 | D13 | Phase 0 runner is GitHub Actions only | Separating the agent into its own sandbox is post-MVP (§3). |
 | D14 | Issues live in each hive repo; `apiary:` labels are the source of truth | A GitHub Projects board is the MVP admin surface (§3, §4). Tracker sits behind a thin adapter. |
 | D15 | Agents run as a distinct bot identity, never the owner's personal token | Human-only gates are validated at the point of use (§2.0). |
-| D16 | Stay on the GitHub free plan; make the `apiary` repo **public** | Rulesets cover `apiary` itself. Private hive repos have no branch protection, so they use the fallback gate (§3) until/unless Pro or public. |
+| D16 | Stay on the GitHub free plan; make the `apiary` repo **public** | Rulesets are available on `apiary` itself (none is set yet: slice 0, §10). Private hive repos have no branch protection, so they use the fallback gate (§3) until/unless Pro or public. |
 | D17 | Phase 0 authenticates with the owner's consumer Claude subscription token | Switching to an API key with a spend cap is a **post-MVP improvement**, kept on the table (§3). |
 | D18 | The first hive is `eyes-on-hawkeye` | Audited 2026-11-12; profile in `hives/eyes-on-hawkeye.md`. It is public, so branch rulesets are available there. |
 | D19 | Phase 0 alerts are GitHub issues plus the owner's own GitHub notification settings | No push channel yet. Post-MVP candidates: a push channel for urgent alerts only, a dead-man switch for a silent monitor, auto-close on recovery, severity levels (§2.9, `hives/eyes-on-hawkeye.md`). |
+| D20 | Automate in slices, non-AI first, the code-writing agent last | Order in §10.1. The reviewer agent comes before Build so it can review hand-made PRs meanwhile. |
+| D21 | Factory code is Python with no dependencies | Matches the hive's scripts; rules are plain data with tests. |
+| D22 | Factory code ships as a **shared composite action** pinned to a commit, plus a small caller file and config in each hive | Replaces the earlier "shared workflow" idea (§10.2). A hive gets a new version only through a PR that moves the pin. |
+| D23 | The gatekeeper enforces from day one, with an off switch | It removes invalid state labels and says why (§10.3). |
 
 **Pending decisions:** none blocking. Post-MVP candidates: API-key credential, GitHub Pro for hive-repo rulesets, separate agent sandbox (§3).
 
@@ -380,6 +384,7 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - **Compliance** at work: audit trail and approval records should satisfy it by design.
 - **Sandbox escape is demonstrated, not theoretical** (Ona): agents route around denylists and sandboxes just to finish a task. Needs real isolation and egress control; see principle 14.
 - **Spec quality** is the main quality lever; under-specified issues produce rough output.
+- **Approvals are not bound to content:** an issue's text can change after a human approves it. Required before the Build agent exists (§10.3).
 - **Taste/UX blind spot**: no automated gate catches it; needs human dogfooding and a design reference.
 - **Upfront human cost**: expect days of full-time effort building the factory before the steady-state savings appear.
 - **Feature bloat** from cheap output.
@@ -421,7 +426,8 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - [ ] Finish the rest of the onboarding checklist in `hives/eyes-on-hawkeye.md`: external-link check, the Claude credential secret, more tasks.
 - [x] Follow-up for the review findings from run 1: `eyes-on-hawkeye` issue #7, PR #8 (run 2, §9).
 - [ ] Remaining accessibility findings: `eyes-on-hawkeye` issue #10 (untriaged).
-- [ ] Apply the run 2 lessons (§9): size rules at Triage, state-transition checks, a run record that captures cost.
+- [ ] Apply the run 2 lessons (§9): size rules at Triage, state-transition checks (slice 1, §10), a run record that captures cost (slice 2).
+- [ ] Slice 0 and slice 1 (§10): owner approves the spec, then build.
 - [ ] The owner sets GitHub notifications for new issues in `eyes-on-hawkeye` (D19).
 - [ ] Set the Triage graduation thresholds (§2.2) once there is agreement data.
 - [x] Pick a naming theme: Apiary (D5, §8).
@@ -570,4 +576,94 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 6. **Plan assumptions need checking.** A plan that states facts about the system ("loads nothing external") should show how they were checked.
 7. **State transitions need enforcement.** A mislabel nearly started Build on the wrong gate: reject `awaiting-approval` with no PR, and `building` without a human-applied `plan-approved`.
 8. **Authoritative checks belong in CI.** Long local runs on the developer machine stalled and produced false failures; CI settled them. A background hang in the author's own test code (a blocking spawn) was also only found by running it.
+
+---
+
+## 10. Automation
+
+*Planned 2026-11. Moves the loop from hand runs to automation in small slices (D20-D23). Run 2's lesson applies: keep each slice small enough to review.*
+
+### 10.1 Slices
+
+| Slice | What | Uses AI | Why here |
+|---|---|---|---|
+| 0 | Groundwork: `main` ruleset and CI on `apiary`; update `CLAUDE.md` (no longer planning-only) | No | The factory's code needs its own gates |
+| 1 | **Gatekeeper:** enforce the state labels | No | Fixes the run 2 mislabel; no secrets |
+| 2 | Run record (turns, tokens, time, cost) and board updates | No | So cost is measured from the first agent run |
+| 3 | Triage agent: read-only, posts a proposal | Yes | First Claude run, lowest risk (needs the credential, D17) |
+| 4 | Plan agent | Yes | Also read-only |
+| 5 | Reviewer agent | Yes | Read-only, and the most valuable step in the hand runs |
+| 6 | Build agent | Yes | Writes code, so it comes last |
+
+### 10.2 How factory code reaches other repos (D22)
+
+Options considered: a shared (reusable) **workflow**; a shared **composite action**; **copying files** into each repo (drifts); a **GitHub App with a service** (one place to change and its own identity, but a server to host and secure).
+
+- **Chosen:** a composite action in `apiary`, referenced by full commit SHA. Each hive has a caller workflow of about 20 lines (triggers, permissions, concurrency) and a config file `.apiary/hive.json` (JSON because the standard library has no YAML parser), protected as a gate. The readable hive profile stays in `apiary`.
+- **Core stays portable:** rules are a plain Python module with no GitHub calls; a thin adapter talks to GitHub. A later GitHub App or admin UI reuses the module.
+- **Updates are deliberate:** a hive changes version only by a PR moving the pin. `eyes-on-hawkeye` goes first and soaks before others follow.
+- **Onboarding script** (labels, forms, caller, config, ruleset): written when the second repo joins, not before.
+- **Known costs:** secrets are per repo (a token rotation touches every repo); private hives spend their free Actions minutes and have no rulesets on the free plan. At work an organization can enforce workflows centrally, and a GitHub App is the likely destination.
+- **To verify in slice 1** (not stated by the GitHub docs read): that the action's own files are available at the pinned commit (`github.action_path`). The docs do confirm a private repo can call a shared workflow in a public one.
+
+### 10.3 Slice 1: the gatekeeper
+
+**Goal.** A hive issue always has exactly one valid state label, and human gates can only be passed by a human.
+
+**How it decides.** On every `issues` event (opened, labeled, unlabeled) it reads the issue's whole label timeline, **replays** it through the rules, and makes the labels match the result. Replaying (not reacting to one event) makes it safe against missed, reordered or concurrent events and safe to run twice; its own corrections replay as no-ops. Before acting it checks that the history explains the issue's current labels (GitHub's history can lag by a moment); if it never does, it changes nothing and the run fails. It acts only on the issue that received an event, **open or closed** (`merged` is applied after the merge has already closed the issue); nothing is rewritten in bulk.
+
+**Who.** *Approver* = a login listed in `.apiary/hive.json`. *Factory or approver* = an approver, or the factory's automation identity (in hand runs, the owner's token).
+
+| New state | Allowed from | Who may apply | Evidence required |
+|---|---|---|---|
+| `detected` | no state yet | anyone (issue forms apply it for the author) | |
+| `triaged` | `detected`, `needs-info`, `needs-spec` | factory or approver | |
+| `needs-info`, `needs-spec` | `detected`, `triaged`, `ready`, `planned` | factory or approver | |
+| `ready` | `triaged` | **approver only** | |
+| `planned` | `ready` | factory or approver | |
+| `plan-approved` | `planned` | **approver only** | |
+| `building` | `plan-approved`, or `verifying` (fix loop) | factory or approver | |
+| `verifying` | `building` | factory or approver | an open PR from the hive's own branches that closes the issue |
+| `awaiting-approval` | `verifying` | factory or approver | an open PR from the hive's own branches that closes the issue |
+| `merged` | `building`, `verifying`, `awaiting-approval` | factory or approver | a merged PR from the hive's own branches that closes the issue |
+| `monitoring` | `merged` | factory or approver | |
+| `reverted` | `merged`, `monitoring` | factory or approver | |
+| `blocked` | any state | factory or approver | |
+
+- **Moving back:** an approver may move to any state the issue already passed through (rework, correcting a slip), including leaving `blocked`. Withdrawing a gate is just removing `ready` or `plan-approved`, which returns the issue to the state before.
+- **Swapping labels** records an add and a remove in the same second, in either order; the add is read first.
+- **One state:** accepting a new state removes the old one, so a person only ever *adds* a label. `type:` and `risk:` labels are not managed.
+- **Pull request evidence** counts only for pull requests from branches of the hive repository itself. A fork's pull request, or one in another repository, can be opened by anyone.
+- **Tamper check on gates:** GitHub shows a label's *current* name on old history (tested 2026-11: both APIs, after a rename), so renaming another label into `apiary:ready` would forge an approval. A rename, edit or re-creation updates the label's changed time (also tested), so a human-gate event is trusted only if the gate label has not changed since. **Consequence:** editing the name, color or description of `apiary:ready` or `apiary:plan-approved` voids existing approvals. When voiding one would change an issue's state, the gatekeeper **changes nothing and fails the run** with the reason, rather than undoing finished work; applying the gate label to that issue again resumes normal handling. A forged label can therefore stay visible until someone looks, so consumers must replay the history, not trust the label.
+- **Late removal:** if an approver removes a gate after the issue has moved on, nothing is revoked; a comment says so and how to stop (`apiary:blocked`, or move back).
+- **Rejecting:** remove the offending label, restore the current state label if needed, and post one comment saying what was rejected and why (fixed wording; issue text is never read or executed).
+- **Off switch:** repository variable `APIARY_GATEKEEPER=off`.
+- **Permissions:** `issues: write`, `pull-requests: read`, `contents: read`. No secrets. Changes made with the default token do not retrigger workflows, so there are no loops.
+- **Reused later:** the same module answers "what state is this issue in, and did an approver pass the gate?" for Build's claim-time check (§2.0).
+
+**Limits.**
+- It corrects after the fact (a wrong label is visible briefly). It cannot tell an interactive Claude session using the owner's token from the owner: it catches mistakes, not impersonation, until automated runs have their own identity (D15).
+- **Labels applied with a workflow's default token start no run**, so they are not checked until another label event. **Anything that acts on a state must replay the history itself, not trust the label** (Build's claim check, slice 6). Revisit when factory workflows apply labels (slice 3).
+- **An approval is not bound to the issue's text.** On a public repository an outside author can edit the body after `ready` or `plan-approved`. **This must be solved before Build exists.**
+- A pull request from a fork never counts, even after a maintainer merges it.
+- The late-removal comment depends on the one triggering run; if GitHub replaces a queued run with a newer one, the comment is not posted (the labels are still correct).
+- History is judged against today's pull request links and approver list: unlinking a pull request, or changing an approver's login, can move an issue back.
+- Tampering that leaves the history not matching the labels makes the run fail and change nothing; the owner sees a failed run.
+
+**Files (planned).** `apiary`: `actions/gatekeeper/` (`action.yml`, `rules.py`, `gatekeeper.py`), `tests/`, a CI workflow. Hive: `.github/workflows/apiary-gatekeeper.yml`, `.apiary/hive.json`, and both added to its protected files.
+
+**Definition of done**
+- [ ] Slice 0: `apiary` `main` has a ruleset (pull request and CI check required; owner bypass kept, so docs can still be committed directly while code goes through PRs by convention) and `CLAUDE.md` no longer says planning only. *(The ruleset is a settings change: ask the owner when setting it.)*
+- [ ] First, a spike proving the pinned action can run its own files from a hive.
+- [ ] The rules are a pure function with a test for every table row, both accepted and rejected.
+- [ ] Replayed histories of `eyes-on-hawkeye` issues #4 and #7 are fixtures; #7's premature `awaiting-approval` and `building` are rejected.
+- [ ] A mutation check: deliberately breaking each rule turns a test red.
+- [ ] CI runs the tests on every `apiary` PR.
+- [ ] `eyes-on-hawkeye` PR (tier `R3`) adds the caller and config, pinned to a SHA.
+- [ ] Live check on a throwaway issue: an out-of-order label is removed with a comment; `ready` from the approver is accepted and `triaged` removed; the off switch works.
+- [ ] An independent review of the final commit before the owner is asked to approve.
+
+**Out of scope for this slice:** the run record, board updates, anything using AI, labels on pull requests, path-to-tier rules in the config, the onboarding script.
+
+**Size and tier.** Size S to M, risk `R3` (it is a gate). If the rules or tests grow past one comfortable review, split rules from the GitHub adapter.
 

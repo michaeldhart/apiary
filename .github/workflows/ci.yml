@@ -1,0 +1,22 @@
+name: CI
+# Tests the factory's own code. The job name `checks` is what a branch ruleset requires.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Mutation check (each deliberate breakage of the gatekeeper must fail a test)
+        run: python3 tests/mutation_check.py
