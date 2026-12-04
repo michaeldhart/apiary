@@ -1,0 +1,24 @@
+name: Apiary run record
+description: Posts a factory run's record on its issue and writes the issue's totals to the project board (PLAN.md section 10.4).
+inputs:
+  record-path:
+    description: Path to the run record JSON file the run wrote.
+    required: true
+  github-token:
+    description: Token with issues write and contents read.
+    required: false
+    default: ${{ github.token }}
+  project-token:
+    description: Optional token that can write the project board. Without it the record is posted and the board is left alone, with a warning.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Post the run record and update the board
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_RECORD: ${{ inputs.record-path }}
+        APIARY_PROJECT_TOKEN: ${{ inputs.project-token }}
+      run: python3 "$GITHUB_ACTION_PATH/runrecord.py"

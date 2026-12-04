@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Break the gatekeeper on purpose, one way at a time, and require a test to fail each time.
+"""Break the factory's gates and records on purpose, one way at a time, and require a test to fail each time.
 
 "The tests pass" says little about a gate; "every breakage turns a test red" says much more.
 A pattern that no longer matches the code is an error, so this list cannot silently rot.
@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCE = os.path.join(HERE, "..", "actions", "gatekeeper")
+ACTIONS = os.path.join(HERE, "..", "actions")
+SOURCES = ("gatekeeper", "runrecord")  # copied side by side, so imports between them still work
 
 MUTANTS = [
     # (file, what is broken, original text, broken text)
@@ -65,11 +66,66 @@ MUTANTS = [
     ("rules.py", "bot removals reported", "if state not in WITHDRAW_TO or not config.is_approver(actor) or state not in result.passed:", "if state not in WITHDRAW_TO or state not in result.passed:"),
     ("gatekeeper.py", "empty approvers accepted", "if not approvers:", "if False:"),
     ("gatekeeper.py", "labels not removed", 'github.request("DELETE", f"{base}/labels/{urllib.parse.quote(label, safe=\'\')}", allow=(404,))', "pass"),
+    ("record.py", "unknown fields accepted", 'if unknown:', "if False:"),
+    ("record.py", "any schema accepted", 'if raw.get("schema") != SCHEMA or isinstance(raw.get("schema"), bool):', "if False:"),
+    ("record.py", "any hive name accepted", 'if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", hive):', "if False:"),
+    ("record.py", "any issue number accepted", "if isinstance(issue, bool) or not isinstance(issue, int) or issue < 1:", "if False:"),
+    ("record.py", "any station, exit or billing accepted", "if raw.get(name) not in allowed:", "if False:"),
+    ("record.py", "run link may point anywhere", "re.escape(f\"https://github.com/{hive}/actions/runs/\") + r\"\\d+(/attempts/\\d+)?\", run_url):", "r\".*\", run_url):"),
+    ("record.py", "run link may point at another hive", "re.escape(f\"https://github.com/{hive}/actions/runs/\")", "re.escape(\"https://github.com/\")"),
+    ("record.py", "times may end before they start", "if ended < started:", "if False:"),
+    ("record.py", "times may be vague", "if not isinstance(value, str) or not _TIME.match(value):", "if not isinstance(value, str):"),
+    ("record.py", "token counts may be incomplete", "if not isinstance(tokens, dict) or set(tokens) != set(TOKEN_KEYS):", "if not isinstance(tokens, dict):"),
+    ("record.py", "negative counts accepted", "or not isinstance(value, int) or value < 0:", "or not isinstance(value, int):"),
+    ("record.py", "booleans count as numbers", "if isinstance(value, bool) or not isinstance(value, int) or value < 0:", "if not isinstance(value, int) or value < 0:"),
+    ("record.py", "negative or odd costs accepted", "or not math.isfinite(cost) or cost < 0):", "):"),
+    ("record.py", "long notes accepted", "or len(value) > limit:", ":"),
+    ("record.py", "an unpriced run counts as free", "cost_usd=round(sum(priced), 4) if priced else None,", "cost_usd=round(sum(priced), 4),"),
+    ("record.py", "unpriced runs counted as priced", "priced = [r.cost_usd for r in records if r.cost_usd is not None]", "priced = [r.cost_usd or 0 for r in records]"),
+    ("record.py", "a rerun counts twice", "kept = {r.key: r for r in existing}", "kept = {(r.key, i): r for i, r in enumerate(existing)}"),
+    ("record.py", "stations share a run record", "return (self.station, int(run), int(attempt or 1))", "return (int(run), int(attempt or 1))"),
+    ("record.py", "token total ignores cache tokens", "tokens=sum(v or 0 for r in records for v in r.tokens.values()),", "tokens=sum(r.tokens['input'] or 0 for r in records),"),
+    ("record.py", "latest run link is the earliest", "last_run_url=max(records, key=lambda r: (r.ended, r.run_url)).run_url", "last_run_url=min(records, key=lambda r: (r.ended, r.run_url)).run_url"),
+    ("record.py", "dashes not escaped in embedded data", '.replace("--", "-\\\\u002d")', ""),
+    ("record.py", "notes can close the fence", "record.note.replace(\"```\", \"'''\")", "record.note"),
+    ("record.py", "any comment is read as a record", "or not body.startswith(COMMENT_MARKER):", ":"),
+    ("record.py", "the first data block is read, not the last", "start = body.rfind(DATA_OPEN)", "start = body.find(DATA_OPEN)"),
+    ("record.py", "subscription costs not called estimates", 'record.billing == "subscription"', "False"),
+    ("runrecord.py", "strangers' records are trusted", "if not config.is_factory_or_approver(author):", "if False:"),
+    ("runrecord.py", "records for other issues counted", "and parsed.issue == number:", ":"),
+    ("runrecord.py", "records for other hives counted", "parsed.hive.lower() == repo.lower() and ", ""),
+    ("runrecord.py", "only the first page of comments read", "if len(batch) < 100:", "if True:"),
+    ("runrecord.py", "a record for another hive is posted here", "if new.hive.lower() != repo.lower():", "if False:"),
+    ("runrecord.py", "duplicates posted again", "already = {r.key: r for r in existing}.get(new.key) == new", "already = False"),
+    ("runrecord.py", "a changed report is never posted", "already = {r.key: r for r in existing}.get(new.key) == new", "already = new.key in {r.key for r in existing}"),
+    ("runrecord.py", "earlier runs left out of the totals", "combined = record.merge(existing, new)", "combined = record.merge([], new)"),
+    ("runrecord.py", "board ignored without a config", "elif project_github is None:", "elif False:"),
+    ("runrecord.py", "cost written when unknown", "if totals.cost_usd is not None:\n            wanted[\"Cost\"] = totals.cost_usd", "wanted[\"Cost\"] = totals.cost_usd or 0"),
+    ("runrecord.py", "wrong field types accepted", 'or fields[field_name]["dataType"] != kind', "or False"),
+    ("runrecord.py", "missing fields ignored", "(field_name not in fields or ", "(False and "),
+    ("runrecord.py", "board failures are fatal", "    except (GitHubError, KeyError, TypeError, AttributeError) as error:\n        log(f\"::warning::The run record is saved", "    except ZeroDivisionError as error:\n        log(f\"::warning::The run record is saved"),
+    ("runrecord.py", "odd board replies crash the run", "(GitHubError, KeyError, TypeError, AttributeError) as error:\n        log(f\"::warning::The run record is saved", "(GitHubError, KeyError, TypeError) as error:\n        log(f\"::warning::The run record is saved"),
+    ("runrecord.py", "a bad board entry is fatal", "    except GitHubError as error:\n        log(f\"::warning::The run record is saved, but the board was not updated: {error}\")\n        return 0", "    except ZeroDivisionError as error:\n        return 0"),
+    ("runrecord.py", "ignored receipts not reported", "    if ignored:\n", "    if False:\n"),
+    ("runrecord.py", "strangers' records counted as ignored", "if not config.is_factory_or_approver(author) and (p :=", "if (p :="),
+    ("runrecord.py", "an older version is judged against any report", "already = {r.key: r for r in existing}.get(new.key) == new", "already = any(r == new for r in existing)"),
+    ("record.py", "run links ignore case", "run_url):\n        raise", "run_url, re.I):\n        raise"),
+    ("record.py", "attempts counted as separate spellings", "return (self.station, int(run), int(attempt or 1))", "return (self.station, self.run_url)"),
+    ("record.py", "one attempt equals the next", "return (self.station, int(run), int(attempt or 1))", "return (self.station, int(run))"),
+    ("record.py", "line breaks allowed in one-line fields", 'not (multiline and c == "\\n")', "False"),
+    ("record.py", "control characters allowed", "if any(ord(c) < 32 and", "if False and any(ord(c) < 32 and"),
+    ("record.py", "line separators allowed", 'or c in "\\x7f\\u2028\\u2029"', ""),
+    ("runrecord.py", "board looked up in the wrong project", 'project["owner"], "number": project["number"]})', 'project["owner"], "number": 1})'),
+    ("runrecord.py", "item not added to the board", 'item = project_github.graphql(ADD_ITEM, {"project": board["id"], "content": issue_id}\n                                      )["addProjectV2ItemById"]["item"]["id"]', 'item = "x"'),
+    ("runrecord.py", "run link written as a number", 'payload = {"text": value} if BOARD_FIELDS[field_name] == "TEXT" else {"number": value}', 'payload = {"number": value}'),
+    ("runrecord.py", "project token not used for the board", "GitHub(token, api) if token else None", "GitHub(env[\"GH_TOKEN\"], api)"),
+    ("runrecord.py", "bad project config accepted", "or isinstance(number, bool) or not isinstance(number, int) or number < 1:", ":"),
 ]
 
 
-def run_tests(source_dir):
-    env = dict(os.environ, GATEKEEPER_DIR=source_dir, PYTHONDONTWRITEBYTECODE="1")
+def run_tests(work):
+    env = dict(os.environ, GATEKEEPER_DIR=os.path.join(work, "actions", "gatekeeper"),
+               RUNRECORD_DIR=os.path.join(work, "actions", "runrecord"), PYTHONDONTWRITEBYTECODE="1")
     done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE],
                           capture_output=True, text=True, env=env, timeout=120)
     ran = re.search(r"^Ran (\d+) tests", done.stderr, re.M)
@@ -79,15 +135,17 @@ def run_tests(source_dir):
 def main():
     # A breakage only counts as caught if the whole suite ran and some test failed, so the
     # unbroken code must pass first, and a mutant that cannot even be imported is an error.
-    code, expected = run_tests(SOURCE)
+    code, expected = run_tests(os.path.join(HERE, ".."))
     if code != 0 or not expected:
         print("The tests do not pass on the unbroken code.")
         return 1
     missed, stale = [], []
     for name, what, original, broken in MUTANTS:
         with tempfile.TemporaryDirectory() as work:
-            shutil.copytree(SOURCE, work, dirs_exist_ok=True)
-            path = os.path.join(work, name)
+            for source in SOURCES:
+                shutil.copytree(os.path.join(ACTIONS, source), os.path.join(work, "actions", source))
+            path = next(os.path.join(work, "actions", d, name) for d in SOURCES
+                        if os.path.exists(os.path.join(work, "actions", d, name)))
             with open(path) as f:
                 text = f.read()
             if text.count(original) != 1:
