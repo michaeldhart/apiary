@@ -427,7 +427,10 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - [x] Follow-up for the review findings from run 1: `eyes-on-hawkeye` issue #7, PR #8 (run 2, §9).
 - [ ] Remaining accessibility findings: `eyes-on-hawkeye` issue #10 (untriaged).
 - [ ] Apply the run 2 lessons (§9): size rules at Triage, state-transition checks (slice 1, §10), a run record that captures cost (slice 2).
-- [ ] Slice 0 and slice 1 (§10): owner approves the spec, then build.
+- [x] Slice 1 built and merged: `apiary` PR #1 (merge commit `9d9764b`); deferred findings in `apiary` issue #3.
+- [x] `eyes-on-hawkeye` PR #11 merged and the live check run (§10.3).
+- [x] Slice 0: ruleset on `apiary` `main` applied.
+- [ ] Before the Build slice: bind approvals to the issue's content (§10.3 limits).
 - [ ] The owner sets GitHub notifications for new issues in `eyes-on-hawkeye` (D19).
 - [ ] Set the Triage graduation thresholds (§2.2) once there is agreement data.
 - [x] Pick a naming theme: Apiary (D5, §8).
@@ -653,15 +656,15 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 **Files (planned).** `apiary`: `actions/gatekeeper/` (`action.yml`, `rules.py`, `gatekeeper.py`), `tests/`, a CI workflow. Hive: `.github/workflows/apiary-gatekeeper.yml`, `.apiary/hive.json`, and both added to its protected files.
 
 **Definition of done**
-- [ ] Slice 0: `apiary` `main` has a ruleset (pull request and CI check required; owner bypass kept, so docs can still be committed directly while code goes through PRs by convention) and `CLAUDE.md` no longer says planning only. *(The ruleset is a settings change: ask the owner when setting it.)*
-- [ ] First, a spike proving the pinned action can run its own files from a hive.
-- [ ] The rules are a pure function with a test for every table row, both accepted and rejected.
-- [ ] Replayed histories of `eyes-on-hawkeye` issues #4 and #7 are fixtures; #7's premature `awaiting-approval` and `building` are rejected.
-- [ ] A mutation check: deliberately breaking each rule turns a test red.
-- [ ] CI runs the tests on every `apiary` PR.
-- [ ] `eyes-on-hawkeye` PR (tier `R3`) adds the caller and config, pinned to a SHA.
-- [ ] Live check on a throwaway issue: an out-of-order label is removed with a comment; `ready` from the approver is accepted and `triaged` removed; the off switch works.
-- [ ] An independent review of the final commit before the owner is asked to approve.
+- [x] Slice 0: `apiary` `main` has a ruleset (pull request and CI check required; owner bypass kept, so docs can still be committed directly while code goes through PRs by convention) and `CLAUDE.md` no longer says planning only. *(Applied 2026-12-04 with the owner's approval, copying Hawkeye's; branch auto-delete on.)*
+- [x] First, a spike proving the pinned action can run its own files from a hive (passed; Python 3.14 on the runner).
+- [x] The rules are a pure function with a test for every table row, both accepted and rejected.
+- [x] Replayed histories of `eyes-on-hawkeye` issues #4 and #7 are fixtures; #7's mislabel, premature `building` and skipped `verifying` are rejected.
+- [x] A mutation check: deliberately breaking each rule turns a test red (49 breakages, all caught; also run in CI).
+- [x] CI runs the tests on every `apiary` PR.
+- [x] `eyes-on-hawkeye` PR #11 (tier `R3`) adds the caller and config, pinned to `9d9764b` (merged 2026-12-04).
+- [x] Live check on a throwaway issue (`eyes-on-hawkeye` #12, closed), 2026-12-04, all as the owner's token: opened with `detected` (kept, run succeeded); `planned` straight from `detected` removed within ~30s with an explaining comment; `detected`→`triaged` and `triaged`→`ready` swaps accepted with the old label removed; with `APIARY_GATEKEEPER=off` an out-of-order `building` was left alone (run succeeded, issue carried `ready` and `building`); after removing the variable, applying `blocked` made the replay settle the issue on `blocked` alone. **Not covered live:** a non-approver applying `ready` (needs a second account; covered by unit tests) and whether issue-form labels leave an event (created via CLI; the code handles both).
+- [~] Independent reviews: two (the first found a forged-evidence hole and a rename forgery; the second no blocker). The **final commit had none**, by the owner's choice after the second fix loop.
 
 **Out of scope for this slice:** the run record, board updates, anything using AI, labels on pull requests, path-to-tier rules in the config, the onboarding script.
 
