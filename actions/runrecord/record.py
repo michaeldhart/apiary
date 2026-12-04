@@ -48,11 +48,14 @@ def _count(value, name) -> Optional[int]:
     return value
 
 
-def _text(value, name, limit=200, required=False) -> Optional[str]:
+def _text(value, name, limit=200, required=False, multiline=False) -> Optional[str]:
     if value is None and not required:
         return None
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise RecordError(f'"{name}" must be text of 1 to {limit} characters' + ("" if required else ", or null"))
+    # Control characters (and, for one-line fields, line breaks) could hide the rest of a comment.
+    if any(ord(c) < 32 and not (multiline and c == "\n") or c in "\x7f\u2028\u2029" for c in value):
+        raise RecordError(f'"{name}" must not contain control characters' + ("" if multiline else " or line breaks"))
     return value
 
 
@@ -75,8 +78,9 @@ class Record:
 
     @property
     def key(self):
-        """One run of one station is one record, however often it is reported."""
-        return (self.station, self.run_url)
+        """One attempt of one station's run is one record, however often or in what spelling it is reported."""
+        run, _, attempt = self.run_url.rsplit("/actions/runs/", 1)[1].partition("/attempts/")
+        return (self.station, int(run), int(attempt or 1))
 
     @property
     def duration_s(self) -> int:
@@ -109,7 +113,7 @@ def validate(raw) -> Record:
             raise RecordError(f'"{name}" must be one of: ' + ", ".join(allowed))
     run_url = raw.get("run_url")
     if not isinstance(run_url, str) or not re.fullmatch(
-            re.escape(f"https://github.com/{hive}/actions/runs/") + r"\d+(/attempts/\d+)?", run_url, re.I):
+            re.escape(f"https://github.com/{hive}/actions/runs/") + r"\d+(/attempts/\d+)?", run_url):
         raise RecordError(f'"run_url" must be a workflow run of {hive}')
     started, ended = _time(raw.get("started"), "started"), _time(raw.get("ended"), "ended")
     if ended < started:
@@ -122,7 +126,7 @@ def validate(raw) -> Record:
     if cost is not None and (isinstance(cost, bool) or not isinstance(cost, (int, float))
                              or not math.isfinite(cost) or cost < 0):
         raise RecordError('"cost_usd" must be a number of at least 0, or null')
-    note = _text(raw.get("note"), "note", NOTE_LIMIT)
+    note = _text(raw.get("note"), "note", NOTE_LIMIT, multiline=True)
     return Record(hive=hive, issue=issue, station=raw["station"], run_url=run_url, started=raw["started"],
                   ended=raw["ended"], exit=raw["exit"], billing=raw["billing"],
                   model=_text(raw.get("model"), "model"), config=_text(raw.get("config"), "config"),

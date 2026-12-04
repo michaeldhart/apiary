@@ -678,7 +678,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 
 - **The record (schema 1):** hive, issue, station (`triage`, `plan`, `build`, `review`), run link, start and end times, exit (`pass`, `bounce`, `blocked`, `error`), billing (`api` or `subscription`), model, factory version, turns, tokens (input, output, cache read, cache write), cost in dollars, and a short note. Any number may be null (unknown), never guessed: a run with no reported cost adds nothing to the total, and the totals say how many runs were priced. A `subscription` cost is only an estimate and is labelled so (D17). Unknown fields, impossible numbers, and a run link that is not one of this hive's own workflow runs are rejected.
 - **Where it lives:** the issue comment is the receipt and the only store. It is readable text with the machine record at the end. Totals are recomputed from the comments each time, so there is nothing to keep in sync. Only comments from an approver or the factory (the `automation` list in `.apiary/hive.json`) count, so a stranger cannot forge or suppress a record on a public repo.
-- **Idempotent:** the same station and run reported again replaces itself; an identical report posts nothing.
+- **Idempotent:** the same station and run attempt reported again replaces itself (one spelling of the run link, attempts counted separately); a repeat of the latest report posts nothing; a warning says when receipts are being ignored because their poster is not trusted.
 - **Board:** `Cost`, `Runs` and `Run link` for the issue, written with a separate project token (`APIARY_PROJECT_TOKEN`), because the default Actions token cannot write a user's project. The board is a view, so a board failure is a warning and the receipt is still saved; a failure to post the receipt is an error. The board is named in `.apiary/hive.json` (`"project": {"owner": ..., "number": ...}`), read from the default branch like the rest of the config.
 - **Not here (slice 3 onwards):** producing a record from a real Claude run (the field mapping from Claude Code's output is checked against a real run in slice 3, not assumed now); uploading transcripts as artifacts; the scheduled metrics roll-up; the project-token secret.
 
@@ -690,6 +690,6 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 - [x] The record is a pure, strict validator with tests for each rule, accepted and rejected.
 - [x] Totals, de-duplication, comment rendering and parsing are tested, including hostile notes.
 - [x] The adapter is tested against a fake GitHub: trust, pagination, idempotence, board field checks and failure handling.
-- [x] The mutation check covers both actions (92 breakages, all caught).
-- [ ] Independent review.
+- [x] The mutation check covers both actions (103 breakages, all caught).
+- [x] Independent review (fresh context): no forgery or injection blocker; six smaller defects fixed with tests and mutants (run-link spellings double counting, bad board config fatal, re-reporting an older version, silently ignored receipts from an unlisted identity, line breaks in one-line fields, odd board replies).
 - [ ] Live check on a throwaway Hawkeye issue and the real board (needs `project` in Hawkeye's `hive.json`).

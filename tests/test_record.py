@@ -51,8 +51,11 @@ class Valid(unittest.TestCase):
     def test_run_attempts_are_accepted_in_the_run_link(self):
         make(run_url=f"https://github.com/{HIVE}/actions/runs/100/attempts/2")
 
-    def test_the_hive_name_in_the_run_link_ignores_case(self):
-        make(hive="Owner/Hive", run_url="https://github.com/owner/hive/actions/runs/1")
+    def test_the_run_link_must_spell_the_hive_exactly(self):
+        with self.assertRaises(record.RecordError):
+            make(hive="Owner/Hive", run_url="https://github.com/owner/hive/actions/runs/1")
+        with self.assertRaises(record.RecordError):
+            make(run_url=f"HTTPS://GITHUB.COM/{HIVE}/actions/runs/100")
 
 
 class Invalid(unittest.TestCase):
@@ -88,6 +91,12 @@ class Invalid(unittest.TestCase):
         self.rejects(cost_usd="1.00")
         self.rejects(cost_usd=True)
         self.rejects(model="")
+        self.rejects(model="m\n<!--")
+        self.rejects(config="a\rb")
+        self.rejects(model="a\u2028b")
+        self.rejects(note="a\x00b")
+        self.rejects(note="a\u2028b")
+        self.rejects(note="a\x7fb")
         self.rejects(note="x" * 281)
         self.rejects(unexpected="field")
 
@@ -138,6 +147,16 @@ class Totals(unittest.TestCase):
         merged = record.merge([first], again)
         self.assertEqual(len(merged), 1)
         self.assertEqual(record.totals(merged).cost_usd, 2.0)
+
+    def test_spellings_of_the_same_attempt_count_once_and_other_attempts_separately(self):
+        plain = make(cost_usd=1.0)
+        first = make(run_url=f"https://github.com/{HIVE}/actions/runs/100/attempts/1", cost_usd=1.0)
+        second = make(run_url=f"https://github.com/{HIVE}/actions/runs/100/attempts/2", cost_usd=1.0)
+        self.assertEqual(plain.key, first.key)
+        self.assertEqual(len(record.merge([plain], first)), 1)
+        self.assertEqual(len(record.merge([plain], second)), 2)
+        self.assertNotEqual(make(run_url=f"https://github.com/{HIVE}/actions/runs/1").key,
+                            make(run_url=f"https://github.com/{HIVE}/actions/runs/10").key)
 
     def test_a_different_station_in_the_same_run_is_a_separate_record(self):
         merged = record.merge([make()], make(station="plan"))
@@ -191,6 +210,10 @@ class Comments(unittest.TestCase):
     def test_a_note_cannot_close_the_code_fence_around_itself(self):
         _, body = self.body(note="``` # pwned\n@everyone")
         self.assertEqual(body.split(record.DATA_OPEN)[0].count("```"), 2)  # the data line sits in an HTML comment
+
+    def test_a_note_may_have_several_lines(self):
+        r, body = self.body(note="line one\nline two")
+        self.assertEqual(record.parse_comment(body), r)
 
     def test_text_with_dashes_and_angle_brackets_round_trips(self):
         r, body = self.body(note="a -- b --> c <b> --- d", model="m--x")

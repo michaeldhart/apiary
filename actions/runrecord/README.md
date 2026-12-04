@@ -20,7 +20,7 @@ steps:
       project-token: ${{ secrets.APIARY_PROJECT_TOKEN }}   # optional
 ```
 
-The comment is posted by the default Actions token, so the hive's `.apiary/hive.json` must list `github-actions[bot]` under `automation`. To update the board, add the board to the same file:
+The comment is posted by the default Actions token, so the hive's `.apiary/hive.json` must list `github-actions[bot]` under `automation`: comments from anyone else are ignored when totals are counted, and the run warns when it sees such comments. To update the board, add the board to the same file:
 
 ```json
 {"approvers": ["you"], "automation": ["github-actions[bot]"], "project": {"owner": "you", "number": 1}}

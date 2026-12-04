@@ -96,6 +96,13 @@ def trusted_records(comments, config, repo, number):
     return found
 
 
+def untrusted_records(comments, config, repo, number):
+    """Valid-looking records for this issue from authors who are not trusted (so they are not counted)."""
+    return [1 for author, body in comments
+            if not config.is_factory_or_approver(author) and (p := record.parse_comment(body))
+            and p.hive.lower() == repo.lower() and p.issue == number]
+
+
 def update_board(github, project_github, project, repo, number, totals, log):
     """Write Cost, Runs and Run link for the issue. Returns whether the board was updated."""
     owner, name = repo.split("/", 1)
@@ -119,7 +126,7 @@ def update_board(github, project_github, project, repo, number, totals, log):
             payload = {"text": value} if BOARD_FIELDS[field_name] == "TEXT" else {"number": value}
             project_github.graphql(SET_FIELD, {"project": board["id"], "item": item,
                                                "field": fields[field_name]["id"], "value": payload})
-    except (GitHubError, KeyError, TypeError) as error:
+    except (GitHubError, KeyError, TypeError, AttributeError) as error:
         log(f"::warning::The run record is saved, but the board was not updated: {error}")
         return False
     log("Board updated: " + ", ".join(f"{k} = {v}" for k, v in wanted.items()))
@@ -132,8 +139,14 @@ def run(github, project_github, repo, new, log=print):
         return 2
     number = new.issue
     config = gatekeeper.load_config(github, repo)
-    existing = trusted_records(read_comments(github, repo, number), config, repo, number)
-    already = any(r == new for r in existing)
+    comments = read_comments(github, repo, number)
+    existing = trusted_records(comments, config, repo, number)
+    ignored = len(untrusted_records(comments, config, repo, number))
+    if ignored:
+        log(f"::warning::{ignored} run record comment(s) on issue #{number} were posted by someone who is not an "
+            "approver or in \"automation\" in .apiary/hive.json, so they are ignored. Is the identity that posts "
+            "run records (github-actions[bot]) listed there?")
+    already = {r.key: r for r in existing}.get(new.key) == new  # the latest report of this run wins
     combined = record.merge(existing, new)
     issue_totals = record.totals(combined)
     if already:
@@ -142,7 +155,11 @@ def run(github, project_github, repo, new, log=print):
         github.request("POST", f"/repos/{repo}/issues/{number}/comments",
                        {"body": record.render(new, issue_totals)})
         log(f"Posted the run record on issue #{number}: {issue_totals.runs} run(s) so far.")
-    project = load_project(github, repo)
+    try:
+        project = load_project(github, repo)
+    except GitHubError as error:
+        log(f"::warning::The run record is saved, but the board was not updated: {error}")
+        return 0
     if project is None:
         log("No board is configured in .apiary/hive.json. The board was not updated.")
     elif project_github is None:

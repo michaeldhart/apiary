@@ -113,6 +113,19 @@ class Posting(unittest.TestCase):
         self.assertEqual(board.sets()["F_runs"], {"number": 1})
         self.assertEqual(board.sets()["F_cost"], {"number": 2.0})
 
+    def test_an_older_version_reported_again_is_posted_so_the_latest_comment_matches_the_totals(self):
+        a, a2 = make(cost_usd=1.0), make(cost_usd=2.0)
+        fake = FakeGitHub([comment_of(a), comment_of(a2)])
+        _, _, board = run(fake, a)
+        self.assertEqual(len(fake.posts), 1)
+        self.assertEqual(board.sets()["F_cost"], {"number": 1.0})
+
+    def test_the_latest_version_reported_again_is_not_posted(self):
+        a, a2 = make(cost_usd=1.0), make(cost_usd=2.0)
+        fake = FakeGitHub([comment_of(a), comment_of(a2)])
+        run(fake, a2)
+        self.assertEqual(fake.posts, [])
+
     def test_comments_after_the_first_page_are_read(self):
         filler = [{"user": {"login": "someone"}, "body": "hi"}] * 100
         fake = FakeGitHub(filler + [comment_of(make(1, cost_usd=1.0))])
@@ -138,6 +151,13 @@ class Trust(unittest.TestCase):
         _, _, board = run(fake, make(2, cost_usd=0.5))
         self.assertIn("1 run, $0.50", fake.posts[0][2]["body"])
         self.assertEqual(board.sets()["F_cost"], {"number": 0.5})
+
+    def test_ignored_records_are_reported_so_a_misconfigured_identity_is_noticed(self):
+        fake = FakeGitHub([comment_of(make(1), author="github-actions[bot]-not-listed")])
+        _, out, _ = run(fake)
+        self.assertIn("::warning::1 run record comment(s)", out)
+        _, quiet, _ = run(FakeGitHub([comment_of(make(1))]), make(2))
+        self.assertNotIn("ignored", quiet)
 
     def test_a_stranger_cannot_suppress_a_record_by_posting_a_copy(self):
         rec = make()
@@ -221,6 +241,21 @@ class Board(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(fake.posts), 1)
         self.assertIn("::warning::The run record is saved, but the board was not updated", out)
+
+    def test_a_bad_board_entry_in_the_config_is_a_warning_after_the_record_is_saved(self):
+        fake = FakeGitHub(config={**CONFIG, "project": {"owner": 1, "number": 1}})
+        code, out, _ = run(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(fake.posts), 1)
+        self.assertIn("::warning::The run record is saved", out)
+
+    def test_an_odd_reply_from_the_board_is_a_warning(self):
+        class Odd(FakeGitHub):
+            def graphql(self, query, variables):
+                return None if "projectV2(number" in query else super().graphql(query, variables)
+        code, out, _ = run(FakeGitHub(), board=Odd())
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::The run record is saved", out)
 
     def test_a_missing_board_is_a_warning(self):
         code, out, _ = run(FakeGitHub(), project=False)
