@@ -592,7 +592,7 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 |---|---|---|---|
 | 0 | Groundwork: `main` ruleset and CI on `apiary`; update `CLAUDE.md` (no longer planning-only) | No | The factory's code needs its own gates |
 | 1 | **Gatekeeper:** enforce the state labels | No | Fixes the run 2 mislabel; no secrets |
-| 2 | Run record (turns, tokens, time, cost) and board updates | No | So cost is measured from the first agent run |
+| 2 | Run record (turns, tokens, time, cost) and board updates (§10.4) | No | So cost is measured from the first agent run |
 | 3 | Triage agent: read-only, posts a proposal | Yes | First Claude run, lowest risk (needs the credential, D17) |
 | 4 | Plan agent | Yes | Also read-only |
 | 5 | Reviewer agent | Yes | Read-only, and the most valuable step in the hand runs |
@@ -670,3 +670,26 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 
 **Size and tier.** Size S to M, risk `R3` (it is a gate). If the rules or tests grow past one comfortable review, split rules from the GitHub adapter.
 
+### 10.4 Slice 2: the run record and board totals
+
+*Approved 2026-12-04. No AI and no secrets of its own. It builds the receipt format so cost is measured from the first agent run (slice 3).*
+
+**What it is.** A strict, validated **run record** per factory run, stored as an issue comment, and the issue's totals written to the Projects board.
+
+- **The record (schema 1):** hive, issue, station (`triage`, `plan`, `build`, `review`), run link, start and end times, exit (`pass`, `bounce`, `blocked`, `error`), billing (`api` or `subscription`), model, factory version, turns, tokens (input, output, cache read, cache write), cost in dollars, and a short note. Any number may be null (unknown), never guessed: a run with no reported cost adds nothing to the total, and the totals say how many runs were priced. A `subscription` cost is only an estimate and is labelled so (D17). Unknown fields, impossible numbers, and a run link that is not one of this hive's own workflow runs are rejected.
+- **Where it lives:** the issue comment is the receipt and the only store. It is readable text with the machine record at the end. Totals are recomputed from the comments each time, so there is nothing to keep in sync. Only comments from an approver or the factory (the `automation` list in `.apiary/hive.json`) count, so a stranger cannot forge or suppress a record on a public repo.
+- **Idempotent:** the same station and run reported again replaces itself; an identical report posts nothing.
+- **Board:** `Cost`, `Runs` and `Run link` for the issue, written with a separate project token (`APIARY_PROJECT_TOKEN`), because the default Actions token cannot write a user's project. The board is a view, so a board failure is a warning and the receipt is still saved; a failure to post the receipt is an error. The board is named in `.apiary/hive.json` (`"project": {"owner": ..., "number": ...}`), read from the default branch like the rest of the config.
+- **Not here (slice 3 onwards):** producing a record from a real Claude run (the field mapping from Claude Code's output is checked against a real run in slice 3, not assumed now); uploading transcripts as artifacts; the scheduled metrics roll-up; the project-token secret.
+
+**Known limits.** Two runs finishing at the same instant on one issue could each miss the other in their totals, so callers must use a per-issue `concurrency` group (as the gatekeeper does); the next record repairs the totals. Cost for a subscription run is an estimate, not a bill.
+
+**Files.** `actions/runrecord/` (`action.yml`, `record.py` pure, `runrecord.py` adapter, README), `tests/test_record.py`, `tests/test_runrecord.py`, and the mutation check now covers both actions. No hive changes are needed to merge; a hive adds the `project` entry to `.apiary/hive.json` (risk `R3`) when its first agent runs.
+
+**Definition of done**
+- [x] The record is a pure, strict validator with tests for each rule, accepted and rejected.
+- [x] Totals, de-duplication, comment rendering and parsing are tested, including hostile notes.
+- [x] The adapter is tested against a fake GitHub: trust, pagination, idempotence, board field checks and failure handling.
+- [x] The mutation check covers both actions (92 breakages, all caught).
+- [ ] Independent review.
+- [ ] Live check on a throwaway Hawkeye issue and the real board (needs `project` in Hawkeye's `hive.json`).
