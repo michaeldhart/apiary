@@ -299,7 +299,15 @@ def answer_from_result(result: dict) -> dict:
     if not isinstance(result, dict):
         raise ProposalError("the run produced no result")
     if result.get("is_error") or (result.get("subtype") not in (None, "success")):
-        raise ProposalError(f"the run did not finish ({result.get('subtype') or 'error'})")
+        # A real failure arrives as subtype "success" with is_error true and the reason in `result`.
+        why = result.get("terminal_reason") if isinstance(result.get("terminal_reason"), str) else None
+        detail = ""
+        if isinstance(result.get("result"), str):
+            try:
+                detail = ": " + _text(" ".join(result["result"].split())[:160], "result", 160, prose=False)
+            except ProposalError:
+                pass  # no reason is better than a reason that looks like a credential
+        raise ProposalError(f"the run did not finish ({why or result.get('subtype') or 'error'}){detail}")
     if isinstance(result.get("structured_output"), dict):
         return result["structured_output"]
     return extract_json(result.get("result"))

@@ -106,6 +106,26 @@ class Extract(unittest.TestCase):
         self.assertEqual(proposal.answer_from_result({"structured_output": raw(size="M")})["size"], "M")
         self.assertEqual(proposal.answer_from_result({"subtype": "success", "result": json.dumps(raw())})["size"], "S")
 
+    def test_a_failed_run_says_why_in_the_cli_s_own_words(self):
+        failed = {"subtype": "success", "is_error": True, "terminal_reason": "api_error",
+                  "result": "Invalid auth token \u00b7 it contains a line break at character 80\nsecond line"}
+        with self.assertRaises(proposal.ProposalError) as caught:
+            proposal.answer_from_result(failed)
+        message = str(caught.exception)
+        self.assertIn("api_error", message)
+        self.assertIn("Invalid auth token", message)
+        self.assertNotIn("\n", message)
+        long = {**failed, "result": "x " * 400}
+        with self.assertRaises(proposal.ProposalError) as caught:
+            proposal.answer_from_result(long)
+        self.assertLess(len(str(caught.exception)), 260)
+
+    def test_a_failure_message_that_looks_like_a_credential_is_left_out(self):
+        for text in ("bad token sk-ant-oat01-abc", "x\x00y"):
+            with self.assertRaises(proposal.ProposalError) as caught:
+                proposal.answer_from_result({"is_error": True, "subtype": "success", "result": text})
+            self.assertEqual(str(caught.exception), "the run did not finish (success)")
+
     def test_a_failed_run_has_no_answer(self):
         for bad in ({"is_error": True, "result": json.dumps(raw())}, {"subtype": "error_max_turns", "result": json.dumps(raw())},
                     {"subtype": "no_output"}, {"result": "not json"}, None, [], {}):
