@@ -6,7 +6,7 @@ Themed as an apiary: target projects are **hives**, agents are **workers**, work
 
 ## Status
 
-**Automating in small slices** (PLAN.md §10). First: the [gatekeeper](actions/gatekeeper/), which keeps issue state labels valid and human gates human-only; then the [run record](actions/runrecord/), a receipt for each agent run that feeds the project board. The planning work behind it:
+**Automating in small slices** (PLAN.md §10). First: the [gatekeeper](actions/gatekeeper/), which keeps issue state labels valid and human gates human-only; then the [run record](actions/runrecord/), a receipt for each agent run that feeds the project board; then the [triage worker](actions/triage/), a read-only Claude worker that proposes a tier and readiness for new issues. The planning work behind it:
 
 1. Define the full loop (Detection, Triage, Plan, Build, Verify, Human Approval, Deploy, Refinement, Monitoring).
 2. Choose the tools that move and track work through the loop.

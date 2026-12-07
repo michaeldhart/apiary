@@ -22,6 +22,7 @@ Apiary is an internal **software factory**: a pipeline of narrow agents and auto
 - [README.md](README.md): short overview.
 - [actions/gatekeeper/](actions/gatekeeper/): the gatekeeper action. `rules.py` is the pure rules; `gatekeeper.py` talks to GitHub; its README says how a hive installs it.
 - [actions/runrecord/](actions/runrecord/): the run record action. `record.py` is the pure record and totals; `runrecord.py` posts the comment and updates the board.
+- [actions/triage/](actions/triage/): the triage worker. `proposal.py` is the pure rules; `reader.py` runs the read-only agent job and `poster.py` validates and posts, as a separate job without the credential.
 - [tests/](tests/): unit tests, real label histories as fixtures, and the mutation check.
 
 ## Working conventions

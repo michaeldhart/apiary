@@ -33,6 +33,7 @@ Status: **draft 0.1** (2026-11-10)
 | D21 | Factory code is Python with no dependencies | Matches the hive's scripts; rules are plain data with tests. |
 | D22 | Factory code ships as a **shared composite action** pinned to a commit, plus a small caller file and config in each hive | Replaces the earlier "shared workflow" idea (§10.2). A hive gets a new version only through a PR that moves the pin. |
 | D23 | The gatekeeper enforces from day one, with an off switch | It removes invalid state labels and says why (§10.3). |
+| D24 | Agents run in a read-only job with the Claude CLI; a separate job validates and posts | The credential and write access never share a job; the agent never touches GitHub (§10.5). |
 
 **Pending decisions:** none blocking. Post-MVP candidates: API-key credential, GitHub Pro for hive-repo rulesets, separate agent sandbox (§3).
 
@@ -593,7 +594,7 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 | 0 | Groundwork: `main` ruleset and CI on `apiary`; update `CLAUDE.md` (no longer planning-only) | No | The factory's code needs its own gates |
 | 1 | **Gatekeeper:** enforce the state labels | No | Fixes the run 2 mislabel; no secrets |
 | 2 | Run record (turns, tokens, time, cost) and board updates (§10.4) | No | So cost is measured from the first agent run |
-| 3 | Triage agent: read-only, posts a proposal | Yes | First Claude run, lowest risk (needs the credential, D17) |
+| 3 | Triage agent: read-only, posts a proposal (§10.5) | Yes | First Claude run, lowest risk (needs the credential, D17) |
 | 4 | Plan agent | Yes | Also read-only |
 | 5 | Reviewer agent | Yes | Read-only, and the most valuable step in the hand runs |
 | 6 | Build agent | Yes | Writes code, so it comes last |
@@ -693,3 +694,39 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 - [x] The mutation check covers both actions (103 breakages, all caught).
 - [x] Independent review (fresh context): no forgery or injection blocker; six smaller defects fixed with tests and mutants (run-link spellings double counting, bad board config fatal, re-reporting an older version, silently ignored receipts from an unlisted identity, line breaks in one-line fields, odd board replies).
 - [x] Live check (2026-12-06, `eyes-on-hawkeye` #14 and the real board, run locally with the owner's token after Hawkeye PR #13 added `project`): the record was posted and Cost, Runs and Run link were written; reporting it again posted nothing and left the board the same; a second run with no cost made Runs 2 and Cost stayed 0.12 (not zeroed). Throwaway issue closed and its board item deleted. **Not covered live:** the default Actions token as poster (needs the first workflow, slice 3) and a fine-grained project token (the owner's CLI login was used).
+
+### 10.5 Slice 3: the triage agent
+
+*Approved 2026-12-06. The first Claude run. It proposes only; a human still applies `apiary:ready` (D7).*
+
+**Shape (D24).** Two jobs per issue, so the credential and the write access are never together:
+
+| Job | Has | Does |
+|---|---|---|
+| `agent` (reader) | the Claude token; read access to the repository and issue | checks the issue is eligible, writes the prompt, runs the Claude CLI with only `Read`, `Grep` and `Glob`, outputs the JSON result |
+| `post` (poster) | write access to the issue; **no** Claude token | validates the answer, decides tier and readiness by rules, posts the proposal, sets labels, posts the run record |
+
+**Why the CLI and not `claude-code-action`.** The action wants GitHub write access for the agent. Here the agent has none and cannot post anything: its answer is untrusted text that a deterministic poster turns into labels and a comment. The CLI is pinned to an exact version (`2.1.337`) in the action's default. Flags (checked against the docs by a read-only agent, not run here): `-p`, `--output-format json`, `--tools "Read,Grep,Glob"`, `--disallowedTools "mcp__*"`, `--permission-prompts none`, `--max-turns`, `--no-session-persistence`, `--model`.
+
+**What the factory decides, not the agent.** The agent answers with one JSON object (type, tier, size, verdict, summary, definition of done, questions, likely files, rationale). Unknown or missing fields, long or odd text, text that looks like a credential, and paths outside the repository are rejected. Then rules: the tier is **at least the path floor** from `.apiary/hive.json` `tiers` (an agent may only raise it); a `ready` becomes `needs-spec` when there is no definition of done, the size is `L`, or no files were named (so the floor could not be checked). `ready` maps to `apiary:triaged`, never to `apiary:ready`. A `risk:` or `type:` label a human already set is left alone. A bad answer posts no proposal and changes no labels; it still posts a run record (exit `error`) so the cost is counted.
+
+**Who can trigger it.** Only issues opened by an approver or the factory. A public repo lets anyone open an issue, and this spends the owner's subscription (D17). Comments from anyone else are never put in the prompt. Issue text is fenced as data and cannot close the fence.
+
+**Deviations from §2.2, on purpose.** No reproduction sandbox yet (the proposal says "reproduction: not attempted"), so a bug's `ready` is not gated on a repro; the owner decides. The path floor uses the files the agent names, so an agent that names the wrong files can under-estimate a tier; the owner sees the named files in the proposal.
+
+**Known limits.**
+- **`--bare` cannot be used.** It does not read the subscription token (only an API key). So the CLI also loads the hive's `CLAUDE.md`, hooks and `.mcp.json` from the checkout. The job checks out the default branch only, where they are protected paths changed only by a human PR; the tools are limited to read-only built-ins and MCP is removed, so a hook or server there is the remaining exposure.
+- **The token is visible to the agent's process** (D13's accepted residual risk): it could read its own environment. The poster rejects any answer containing credential-looking text, and the agent job cannot write to GitHub, so the only way out is that validated answer.
+- Claude Code's JSON result fields (`result`, `is_error`, `subtype`, `num_turns`, `total_cost_usd`, `usage`) come from the SDK docs; the CLI's output is not documented to be identical, so the **live check is what confirms them**. Anything missing is recorded as unknown, never guessed.
+- Labels applied with the default token start no workflow (§10.3 limit), which is fine here: nothing waits on `triaged`.
+- Subscription limits are shared with interactive use; triage uses a small model and `--max-turns`.
+
+**Files.** `actions/triage/` (`proposal.py` pure; `reader.py`, `poster.py` adapters; `agent/action.yml`, `post/action.yml`; README), `tests/test_proposal.py`, `tests/test_triage.py`, and the mutation check covers all three actions. A hive adds a caller workflow (README), `tiers` in `.apiary/hive.json` and the secrets (risk `R3`; the owner creates the token).
+
+**Definition of done**
+- [x] The proposal, tier floors, readiness gate, prompt and usage mapping are pure and tested, accepted and rejected.
+- [x] The reader and poster are tested against a fake GitHub (eligibility, trust, stale issues, bad answers, labels, run record).
+- [x] The mutation check covers all of it (155 breakages, all caught).
+- [ ] Independent review.
+- [ ] Hawkeye install: `tiers` from the hive profile, the caller workflow, and the secret created by the owner.
+- [ ] Live check on a throwaway issue: a real run; confirm the Claude JSON fields, cost and the board.

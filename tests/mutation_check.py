@@ -13,7 +13,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACTIONS = os.path.join(HERE, "..", "actions")
-SOURCES = ("gatekeeper", "runrecord")  # copied side by side, so imports between them still work
+SOURCES = ("gatekeeper", "runrecord", "triage")  # copied side by side, so imports between them still work
 
 MUTANTS = [
     # (file, what is broken, original text, broken text)
@@ -120,12 +120,65 @@ MUTANTS = [
     ("runrecord.py", "run link written as a number", 'payload = {"text": value} if BOARD_FIELDS[field_name] == "TEXT" else {"number": value}', 'payload = {"number": value}'),
     ("runrecord.py", "project token not used for the board", "GitHub(token, api) if token else None", "GitHub(env[\"GH_TOKEN\"], api)"),
     ("runrecord.py", "bad project config accepted", "or isinstance(number, bool) or not isinstance(number, int) or number < 1:", ":"),
+    ('proposal.py', 'unknown proposal fields accepted', 'if unknown or missing:', 'if missing:'),
+    ('proposal.py', 'missing proposal fields accepted', 'if unknown or missing:', 'if unknown:'),
+    ('proposal.py', 'any type, tier, size or verdict accepted', 'if raw[name] not in allowed:', 'if False:'),
+    ('proposal.py', 'questions optional on a bounce', 'if raw["verdict"] != "ready" and not questions:', 'if False:'),
+    ('proposal.py', 'credentials accepted in text', 'if _SECRETS.search(raw):', 'if False:'),
+    ('proposal.py', 'control characters accepted in text', 'if any(ord(c) < 32 and c != "\\n" or c in "\\x7f\u2028\u2029" for c in raw):', 'if False:'),
+    ('proposal.py', 'paths may leave the repository', 'if path.startswith(("/", "~")) or "\\\\" in path or "\\n" in path or ".." in path.split("/"):', 'if False:'),
+    ('proposal.py', 'path floors ignored', 'tier = max(proposal.tier, required) if required else proposal.tier', 'tier = proposal.tier'),
+    ('proposal.py', 'path floors can lower a tier', 'tier = max(proposal.tier, required) if required else proposal.tier', 'tier = required if required else proposal.tier'),
+    ('proposal.py', 'the lowest floor wins', 'return max(found) if found else None', 'return min(found) if found else None'),
+    ('proposal.py', 'ready without a definition of done', 'if not proposal.definition_of_done:', 'if False:'),
+    ('proposal.py', 'ready at size L', 'if proposal.size == "L":', 'if False:'),
+    ('proposal.py', 'ready with no files named', 'if not proposal.paths:', 'if False:'),
+    ('proposal.py', 'double star matches nothing extra', 'out += "(?:.*/)?"', 'out += ""'),
+    ('proposal.py', 'single star crosses folders', 'out += "[^/]*"', 'out += ".*"'),
+    ('proposal.py', 'glob matches only a prefix', 'return re.fullmatch(out, path) is not None', 'return re.match(out, path) is not None'),
+    ('proposal.py', 'triage applies the ready label', 'STATE_FOR = {"ready": "apiary:triaged"', 'STATE_FOR = {"ready": "apiary:ready"'),
+    ('proposal.py', 'issue text can close the data block', '.replace(DATA_START, "[removed]").replace(DATA_END, "[removed]")', ''),
+    ('proposal.py', 'unlimited comments in the prompt', 'comments[:5]', 'comments'),
+    ('proposal.py', 'issue text not cut', 'text if len(text) <= limit else text[:limit] + "\\n[cut off]"', 'text'),
+    ('proposal.py', 'failed runs read as answers', 'if result.get("is_error") or (result.get("subtype") not in (None, "success")):', 'if False:'),
+    ('proposal.py', 'structured output ignored', 'if isinstance(result.get("structured_output"), dict):', 'if False:'),
+    ('proposal.py', 'fenced answers not read', 'if fenced:', 'if False:'),
+    ('proposal.py', 'non-objects accepted as answers', 'if not isinstance(value, dict):', 'if False:'),
+    ('proposal.py', 'tier rules unchecked', 'item["tier"] not in TIERS', 'False'),
+    ('proposal.py', 'negative costs trusted', 'and not isinstance(cost, bool) and cost >= 0 else None', 'and not isinstance(cost, bool) else None'),
+    ('proposal.py', 'true counted as a cost', 'isinstance(cost, (int, float)) and not isinstance(cost, bool)', 'isinstance(cost, (int, float))'),
+    ('proposal.py', 'true counted as a number of turns', 'isinstance(value, int) and not isinstance(value, bool) and value >= 0', 'isinstance(value, int) and value >= 0'),
+    ('proposal.py', 'cache reads and writes swapped', '"cache_read": count(usage.get("cache_read_input_tokens"))', '"cache_read": count(usage.get("cache_creation_input_tokens"))'),
+    ('reader.py', 'any author may spend the subscription', 'if not config.is_factory_or_approver(author):', 'if False:'),
+    ('reader.py', 'closed issues triaged', 'if issue.get("state") != "open":', 'if False:'),
+    ('reader.py', 'pull requests triaged', 'if "pull_request" in issue:', 'if False:'),
+    ('reader.py', 'issues in other states triaged', 'if states != ["apiary:detected"]:', 'if "apiary:detected" not in states:'),
+    ('reader.py', "strangers' comments reach the prompt", 'if config.is_factory_or_approver(a) and not b.startswith("<!--")]', 'if True]'),
+    ('reader.py', 'earlier proposals reach the prompt', ' and not b.startswith("<!--")', ''),
+    ('reader.py', 'triage off switch ignored', 'if switch.strip().lower() == "off":', 'if False:'),
+    ('reader.py', 'tier rules not read', 'tiers = load_tiers(github, repo)', 'tiers = []'),
+    ('reader.py', 'bad tier rules accepted', 'proposal.parse_tiers(raw.get("tiers"))', '[]'),
+    ('reader.py', 'prompt not written', 'f.write(prompt)', 'pass'),
+    ('reader.py', 'huge results passed on', 'if len(text) > MAX_RESULT:', 'if False:'),
+    ('reader.py', 'results not trimmed', 'result = {k: raw[k] for k in RESULT_KEYS if k in raw}', 'result = raw'),
+    ('reader.py', 'non-object results passed on', 'if not isinstance(raw, dict):', 'if False:'),
+    ('reader.py', 'output delimiter guessable', 'delimiter = "APIARY_" + secrets.token_hex(16)', 'delimiter = "APIARY_X"'),
+    ('poster.py', 'proposals posted on changed issues', '        if why:\n            note = f"Proposal discarded', '        if False:\n            note = f"Proposal discarded'),
+    ('poster.py', 'issue state not rechecked', 'why = reader.eligible(issue, config)', 'why = None'),
+    ('poster.py', 'tier floor not applied', 'proposal.answer_from_result(result)), tiers)', 'proposal.answer_from_result(result)), [])'),
+    ('poster.py', 'no proposal comment posted', 'github.request("POST", f"{base}/comments", {"body": proposal.render(decision)})', 'pass'),
+    ('poster.py', 'existing labels duplicated', 'for l in decision.labels\n                              if not any(n.startswith(l.split(":")[0] + ":") for n in names)]', 'for l in decision.labels]'),
+    ('poster.py', 'detected label kept', 'github.request("DELETE", f"{base}/labels/{urllib.parse.quote(\'apiary:detected\', safe=\'\')}", allow=(404,))', 'pass'),
+    ('poster.py', 'failures recorded as passes', 'exit_state, note = "error", ""', 'exit_state, note = "pass", ""'),
+    ('poster.py', 'cost left out of the record', '"cost_usd": usage["cost_usd"]', '"cost_usd": None'),
+    ('poster.py', 'run attempts ignored', 'return url if attempt in ("", "1") else f"{url}/attempts/{attempt}"', 'return url'),
 ]
 
 
 def run_tests(work):
     env = dict(os.environ, GATEKEEPER_DIR=os.path.join(work, "actions", "gatekeeper"),
-               RUNRECORD_DIR=os.path.join(work, "actions", "runrecord"), PYTHONDONTWRITEBYTECODE="1")
+               RUNRECORD_DIR=os.path.join(work, "actions", "runrecord"),
+               TRIAGE_DIR=os.path.join(work, "actions", "triage"), PYTHONDONTWRITEBYTECODE="1")
     done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE],
                           capture_output=True, text=True, env=env, timeout=120)
     ran = re.search(r"^Ran (\d+) tests", done.stderr, re.M)
