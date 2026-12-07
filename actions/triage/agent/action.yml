@@ -1,0 +1,87 @@
+name: Apiary triage agent (reader)
+description: Runs a read-only Claude worker on a new issue and outputs its answer. Holds the Claude credential and cannot write to GitHub (PLAN.md section 10.5).
+inputs:
+  claude-token:
+    description: Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN).
+    required: true
+  github-token:
+    description: Token with issues read and contents read.
+    required: false
+    default: ${{ github.token }}
+  model:
+    description: Model for the worker.
+    required: false
+    default: claude-haiku-5-5
+  claude-version:
+    description: Exact version of the @anthropic-ai/claude-code package.
+    required: false
+    default: "2.1.337"
+  max-turns:
+    description: Most turns the worker may take.
+    required: false
+    default: "15"
+  switch:
+    description: Set to "off" to disable (usually the APIARY_TRIAGE variable).
+    required: false
+    default: ""
+outputs:
+  run:
+    description: "true if the agent ran."
+    value: ${{ steps.prepare.outputs.run }}
+  result:
+    description: The agent's JSON result (untrusted).
+    value: ${{ steps.finish.outputs.result }}
+  started:
+    description: When the run started.
+    value: ${{ steps.prepare.outputs.started }}
+  model:
+    description: The model the worker was asked to use.
+    value: ${{ inputs.model }}
+  ended:
+    description: When the run ended.
+    value: ${{ steps.finish.outputs.ended }}
+runs:
+  using: composite
+  steps:
+    - name: Check the issue and write the prompt
+      id: prepare
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_TRIAGE: ${{ inputs.switch }}
+        APIARY_PROMPT_FILE: ${{ runner.temp }}/apiary-triage-prompt.txt
+      run: python3 "$GITHUB_ACTION_PATH/../reader.py" prepare
+
+    - name: Ask the worker (read-only tools, no network tools)
+      if: steps.prepare.outputs.run == 'true'
+      shell: bash
+      env:
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-token }}
+        APIARY_MODEL: ${{ inputs.model }}
+        APIARY_VERSION: ${{ inputs.claude-version }}
+        APIARY_MAX_TURNS: ${{ inputs.max-turns }}
+        APIARY_PROMPT_FILE: ${{ runner.temp }}/apiary-triage-prompt.txt
+        APIARY_CLAUDE_OUT: ${{ runner.temp }}/apiary-triage-result.json
+      run: |
+        set -uo pipefail
+        if ! npm install --global --silent "@anthropic-ai/claude-code@${APIARY_VERSION}"; then
+          echo "::error::Could not install the Claude CLI. The run will be recorded as an error."
+          exit 0
+        fi
+        # Only these built-in tools exist and MCP tools are removed. Anything else would need a prompt,
+        # which print mode refuses. The prompt arrives on stdin.
+        cat "$APIARY_PROMPT_FILE" | timeout 8m claude -p "Triage the issue described on stdin. Answer with the JSON object only." \
+          --model "$APIARY_MODEL" --output-format json --max-turns "$APIARY_MAX_TURNS" \
+          --tools "Read,Grep,Glob" --disallowedTools "mcp__*" \
+          --no-session-persistence > "$APIARY_CLAUDE_OUT" 2> "$RUNNER_TEMP/apiary-triage-stderr.txt"
+        echo "The worker exited with status $?."
+        head -c 1000 "$RUNNER_TEMP/apiary-triage-stderr.txt" || true
+
+    - name: Collect the answer
+      id: finish
+      if: steps.prepare.outputs.run == 'true'
+      shell: bash
+      env:
+        APIARY_CLAUDE_OUT: ${{ runner.temp }}/apiary-triage-result.json
+        APIARY_STARTED: ${{ steps.prepare.outputs.started }}
+      run: python3 "$GITHUB_ACTION_PATH/../reader.py" finish
