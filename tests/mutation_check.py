@@ -186,6 +186,10 @@ MUTANTS = [
     ("poster.py", "partial failures not recorded", "            except GitHubError as error:\n                failed = True", "            except ZeroDivisionError as error:\n                failed = True"),
     ('poster.py', 'partial failures exit cleanly', 'return 2 if failed else code', 'return code'),
     ('poster.py', "strangers' issues recorded", 'if "pull_request" in issue or not config.is_factory_or_approver((issue.get("user") or {}).get("login", "")):', 'if False:'),
+    ('proposal.py', 'failure reasons not shown', 'raise ProposalError(f"the run did not finish ({why or result.get(\'subtype\') or \'error\'}){detail}")', 'raise ProposalError(f"the run did not finish ({why or result.get(\'subtype\') or \'error\'})")'),
+    ('proposal.py', 'failure reasons not screened', 'detail = ": " + _text(" ".join(result["result"].split())[:160], "result", 160, prose=False)', 'detail = ": " + " ".join(result["result"].split())[:160]'),
+    ('proposal.py', 'failure reasons not cut', '[:160], "result", 160, prose=False)', '[:1600], "result", 1600, prose=False)'),
+    ('proposal.py', 'terminal reason ignored', 'why = result.get("terminal_reason") if isinstance(result.get("terminal_reason"), str) else None', 'why = None'),
 ]
 
 
