@@ -34,6 +34,9 @@ outputs:
   started:
     description: When the run started.
     value: ${{ steps.prepare.outputs.started }}
+  model:
+    description: The model the worker was asked to use.
+    value: ${{ inputs.model }}
   ended:
     description: When the run ended.
     value: ${{ steps.finish.outputs.ended }}
@@ -61,13 +64,18 @@ runs:
         APIARY_CLAUDE_OUT: ${{ runner.temp }}/apiary-triage-result.json
       run: |
         set -uo pipefail
-        npm install --global --silent "@anthropic-ai/claude-code@${APIARY_VERSION}"
-        # Only these built-in tools exist; MCP tools are removed; nothing may prompt. The prompt arrives on stdin.
-        cat "$APIARY_PROMPT_FILE" | claude -p "Triage the issue described on stdin. Answer with the JSON object only." \
+        if ! npm install --global --silent "@anthropic-ai/claude-code@${APIARY_VERSION}"; then
+          echo "::error::Could not install the Claude CLI. The run will be recorded as an error."
+          exit 0
+        fi
+        # Only these built-in tools exist and MCP tools are removed. Anything else would need a prompt,
+        # which print mode refuses. The prompt arrives on stdin.
+        cat "$APIARY_PROMPT_FILE" | timeout 8m claude -p "Triage the issue described on stdin. Answer with the JSON object only." \
           --model "$APIARY_MODEL" --output-format json --max-turns "$APIARY_MAX_TURNS" \
-          --tools "Read,Grep,Glob" --disallowedTools "mcp__*" --permission-prompts none \
+          --tools "Read,Grep,Glob" --disallowedTools "mcp__*" \
           --no-session-persistence > "$APIARY_CLAUDE_OUT" 2> "$RUNNER_TEMP/apiary-triage-stderr.txt"
         echo "The worker exited with status $?."
+        head -c 1000 "$RUNNER_TEMP/apiary-triage-stderr.txt" || true
 
     - name: Collect the answer
       id: finish

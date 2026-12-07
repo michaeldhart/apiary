@@ -26,7 +26,7 @@ import proposal  # noqa: E402
 import runrecord  # noqa: E402
 
 GitHub, GitHubError = gatekeeper.GitHub, gatekeeper.GitHubError
-MAX_RESULT = 200_000
+MAX_RESULT = 60_000  # also well under the operating system limit on one environment variable
 RESULT_KEYS = ("type", "subtype", "is_error", "result", "structured_output", "num_turns", "duration_ms",
                "total_cost_usd", "usage")
 

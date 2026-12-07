@@ -106,6 +106,14 @@ class Eligible(unittest.TestCase):
         for case in cases:
             self.assertIsNotNone(reader.eligible(case, self.config), case)
 
+    def test_the_newest_comments_reach_the_prompt(self):
+        comments = [{"user": {"login": "owner"}, "body": f"answer number {n}"} for n in range(8)]
+        path = os.path.join(tempfile.mkdtemp(), "p.txt")
+        reader.prepare(FakeGitHub(comments=comments), REPO, 5, "", path, lambda *_: None)
+        text = read(path)
+        self.assertIn("answer number 7", text)
+        self.assertNotIn("answer number 0", text)
+
     def test_other_labels_do_not_matter(self):
         self.assertIsNone(reader.eligible(issue(labels=("apiary:detected", "type:bug", "risk:R1")), self.config))
 
@@ -212,7 +220,7 @@ class Post(unittest.TestCase):
         fake = FakeGitHub()
         code, _ = post(fake, result())
         self.assertEqual(code, 0)
-        proposal_body = next(b for b in fake.posted() if proposal.COMMENT_MARKER in b)
+        proposal_body = next(b for b in fake.posted() if "<!-- apiary-triage" in b)
         self.assertIn("**ready**", proposal_body)
         self.assertEqual(sorted(fake.labels_added()), sorted(["apiary:triaged", "type:bug", "risk:R1"]))
         self.assertEqual(fake.labels_removed(), ["apiary:detected"])
@@ -251,7 +259,7 @@ class Post(unittest.TestCase):
             self.assertEqual(code, 0, raw[:60])
             self.assertEqual(fake.labels_added(), [])
             self.assertEqual(fake.labels_removed(), [])
-            self.assertFalse(any(proposal.COMMENT_MARKER in b for b in fake.posted()))
+            self.assertFalse(any("<!-- apiary-triage" in b for b in fake.posted()))
             rec = records(fake)[0]
             self.assertEqual(rec.exit, "error")
             self.assertIn("No proposal posted", rec.note)
@@ -273,7 +281,7 @@ class Post(unittest.TestCase):
     def test_a_closed_issue_gets_no_proposal(self):
         fake = FakeGitHub([issue(state="closed")])
         post(fake, result())
-        self.assertFalse(any(proposal.COMMENT_MARKER in b for b in fake.posted()))
+        self.assertFalse(any("<!-- apiary-triage" in b for b in fake.posted()))
 
     def test_the_proposal_is_posted_before_the_labels_change(self):
         fake = FakeGitHub()
@@ -287,6 +295,58 @@ class Post(unittest.TestCase):
         post(fake, result(answer(labels=["apiary:ready"], issue=7)))
         self.assertNotIn("apiary:ready", fake.labels_added())
         self.assertEqual(records(fake)[0].exit, "error")
+
+    def test_a_retry_after_a_partial_failure_does_not_post_the_proposal_twice(self):
+        fake = FakeGitHub()
+        post(fake, result())
+        first = [b for b in fake.posted() if "<!-- apiary-triage run=" in b]
+        self.assertEqual(len(first), 1)
+        self.assertIn(f"run={META['run_url']}", first[0])
+        retry = FakeGitHub(comments=[{"user": {"login": "github-actions[bot]"}, "body": first[0]}])
+        post(retry, result())
+        self.assertFalse(any("<!-- apiary-triage run=" in b for b in retry.posted()))
+        self.assertIn("apiary:triaged", retry.labels_added())  # the labels are still finished
+
+    def test_a_proposal_comment_from_a_stranger_does_not_block_posting(self):
+        forged = {"user": {"login": "stranger"}, "body": f"<!-- apiary-triage run={META['run_url']} -->"}
+        fake = FakeGitHub(comments=[forged])
+        post(fake, result())
+        self.assertTrue(any("<!-- apiary-triage run=" in b for b in fake.posted()))
+
+    def test_a_failure_while_applying_still_records_the_run_and_fails(self):
+        class Flaky(FakeGitHub):
+            def request(self, method, path, body=None, allow=()):
+                if method == "POST" and path.endswith("/labels"):
+                    raise GitHubError("labels failed")
+                return super().request(method, path, body, allow)
+        fake = Flaky()
+        code, out = post(fake, result())
+        self.assertEqual(code, 2)
+        self.assertIn("::error::", out)
+        rec = records(fake)[0]
+        self.assertEqual(rec.exit, "error")
+        self.assertIn("partly applied", rec.note)
+
+    def test_an_issue_this_worker_may_not_triage_gets_nothing_posted_even_for_a_failed_run(self):
+        for bad in (issue(user="stranger"), issue(pull_request={})):
+            fake = FakeGitHub([bad])
+            code, out = post(fake, result(is_error=True, subtype="no_output"))
+            self.assertEqual(code, 0)
+            self.assertEqual(fake.writes, [])
+
+    def test_an_empty_result_from_a_failed_agent_job_is_recorded_as_an_error(self):
+        fake = FakeGitHub()
+        post(fake, "")
+        self.assertEqual(records(fake)[0].exit, "error")
+
+    def test_agent_text_cannot_ping_or_link_in_the_comment(self):
+        fake = FakeGitHub()
+        post(fake, result(answer(summary="@everyone see http://evil.example/x", rationale="<img src=x> [a](http://b)")))
+        body = next(b for b in fake.posted() if "<!-- apiary-triage" in b)
+        self.assertNotIn("@everyone", body)
+        self.assertNotIn("http://", body)
+        self.assertNotIn("<img", body)
+        self.assertNotIn("](http", body)
 
     def test_run_links_name_the_attempt_after_the_first(self):
         self.assertEqual(poster.run_url(REPO, {"GITHUB_RUN_ID": "7"}), f"https://github.com/{REPO}/actions/runs/7")

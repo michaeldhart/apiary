@@ -67,7 +67,20 @@ class Validate(unittest.TestCase):
     def test_paths_must_stay_inside_the_repository(self):
         for bad in ("/etc/passwd", "~/x", "../secret", "a/../../b", "a\\b", "a\nb", ""):
             self.rejects(paths=[bad])
-        self.assertEqual(make(paths=["./README.md"]).paths, ("README.md",))
+        self.assertEqual(make(paths=["README.md"]).paths, ("README.md",))
+
+    def test_every_file_has_one_spelling_so_a_rule_cannot_be_dodged(self):
+        for bad in ("./README.md", "a//b.md", "a/./b.md", "a/b/", "_documents/\u200bx.md", "caf\u00e9.md", "a\tb.md"):
+            self.rejects(paths=[bad])
+
+    def test_path_rules_ignore_case_so_a_floor_is_never_lowered_by_spelling(self):
+        d = proposal.decide(make(tier="R0", paths=["_Documents/x.md"]), TIERS)
+        self.assertEqual(d.tier, "R3")
+
+    def test_a_token_in_another_spelling_is_rejected_but_long_paths_are_fine(self):
+        self.rejects(rationale="see " + "A1b2C3d4" * 9)
+        self.rejects(summary="x" * 60)
+        make(paths=["_documents/" + "a-very-long-name-" * 6 + "end.md"])
 
     def test_text_that_looks_like_a_credential_is_rejected(self):
         for bad in ("token sk-ant-oat01-abc", "github_pat_11AAAA", "ghp_" + "a" * 30, "-----BEGIN RSA PRIVATE KEY-----"):
@@ -174,6 +187,12 @@ class Render(unittest.TestCase):
                      "- [ ] Search finds", "raised from R1 to R3", "apiary:ready"):
             self.assertIn(text, body)
 
+    def test_the_run_is_named_in_the_marker_when_known(self):
+        d = proposal.decide(make(), TIERS)
+        self.assertTrue(proposal.render(d, "https://github.com/o/r/actions/runs/1").startswith(
+            "<!-- apiary-triage run=https://github.com/o/r/actions/runs/1 -->"))
+        self.assertTrue(proposal.render(d).startswith(proposal.COMMENT_MARKER))
+
     def test_a_bounce_asks_its_questions(self):
         body = proposal.render(proposal.decide(make(verdict="needs-info", questions=["Which page?"]), TIERS))
         self.assertIn("- Which page?", body)
@@ -217,6 +236,9 @@ class Prompt(unittest.TestCase):
         text = proposal.build_prompt("t" * 500, "b" * 20000, [("o", "c" * 5000)] * 9, TIERS)
         self.assertLess(len(text), 8000 + 5 * 2100 + 4000)
         self.assertEqual(text.count("Comment by"), 5)
+        newest = proposal.build_prompt("t", "b", [("o", f"comment {n}") for n in range(9)], TIERS)
+        self.assertIn("comment 8", newest)
+        self.assertNotIn("comment 3", newest)
         self.assertIn("[cut off]", text)
 
     def test_no_rules_is_said_plainly(self):

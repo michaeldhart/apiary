@@ -726,7 +726,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 **Definition of done**
 - [x] The proposal, tier floors, readiness gate, prompt and usage mapping are pure and tested, accepted and rejected.
 - [x] The reader and poster are tested against a fake GitHub (eligibility, trust, stale issues, bad answers, labels, run record).
-- [x] The mutation check covers all of it (155 breakages, all caught).
-- [ ] Independent review.
+- [x] The mutation check covers all of it (169 breakages, all caught).
+- [x] Independent review (fresh context): no way found for the agent or an issue author to apply `ready`, write from the reader job or lower a floor. Fixed: an unverified CLI flag (dropped; a timeout and stderr logging added), a result larger than one environment variable can hold (capped at 60 KB), proposals posted twice on a retry and half-applied runs (marker names the run; the run is still recorded and fails), path spellings that dodge floors (one spelling accepted, case-insensitive rules), token-like text in other spellings, mentions, links and HTML in the comment, oldest-comments-kept, `post` skipped when the agent job failed (so cost went uncounted) and repeat runs on unrelated labels.
 - [ ] Hawkeye install: `tiers` from the hive profile, the caller workflow, and the secret created by the owner.
 - [ ] Live check on a throwaway issue: a real run; confirm the Claude JSON fields, cost and the board.

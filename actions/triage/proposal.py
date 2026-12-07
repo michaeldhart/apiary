@@ -22,6 +22,7 @@ EXIT_FOR = {"ready": "pass", "needs-spec": "bounce", "needs-info": "bounce"}
 LIMITS = {"summary": 300, "rationale": 600, "item": 240, "dod": 8, "questions": 5, "paths": 20, "path": 200}
 _FIELDS = {"type", "tier", "size", "verdict", "summary", "definition_of_done", "questions", "paths", "rationale"}
 _SECRETS = re.compile(r"sk-ant-|github_pat_|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY", re.I)
+_LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{60,}")  # a token in another spelling (base64, hex) is one long unbroken run
 
 
 class ProposalError(ValueError):
@@ -41,7 +42,7 @@ def _clip(text, limit) -> str:
 def build_prompt(title, body, comments: Sequence[Tuple[str, str]], tiers: Sequence[dict]) -> str:
     """The task, the hive's tier rules, and the issue text fenced as data."""
     rules = "\n".join(f"- {t['path']}: at least {t['tier']}" for t in tiers) or "- (none configured)"
-    thread = "\n\n".join(f"Comment by {author}:\n{_clip(text, 2000)}" for author, text in comments[:5])
+    thread = "\n\n".join(f"Comment by {author}:\n{_clip(text, 2000)}" for author, text in comments[-5:])
     return f"""You are the triage worker for a software repository. Read the issue below, look at the repository
 with your read-only tools (Read, Grep, Glob) to see what it would touch, and propose how to handle it.
 
@@ -92,12 +93,12 @@ def extract_json(text: str) -> dict:
     return value
 
 
-def _text(raw, name, limit) -> str:
+def _text(raw, name, limit, prose=True) -> str:
     if not isinstance(raw, str) or not raw.strip() or len(raw) > limit:
         raise ProposalError(f'"{name}" must be text of 1 to {limit} characters')
     if any(ord(c) < 32 and c != "\n" or c in "\x7f  " for c in raw):
         raise ProposalError(f'"{name}" must not contain control characters')
-    if _SECRETS.search(raw):
+    if _SECRETS.search(raw) or (prose and _LONG_RUN.search(raw)):
         raise ProposalError(f'"{name}" looks like it contains a credential')
     return raw.strip()
 
@@ -109,10 +110,13 @@ def _list(raw, name, count, limit) -> List[str]:
 
 
 def _path(raw) -> str:
-    path = _text(raw, "paths", LIMITS["path"])
-    if path.startswith(("/", "~")) or "\\" in path or "\n" in path or ".." in path.split("/"):
-        raise ProposalError(f'"paths" must be repository-relative: {path[:60]}')
-    return path[2:] if path.startswith("./") else path
+    path = _text(raw, "paths", LIMITS["path"], prose=False)
+    parts = path.split("/")
+    # One spelling per file, so a rule cannot be dodged by how a path is written.
+    if (path.startswith(("/", "~")) or "\\" in path or "\n" in path or not path.isascii() or not path.isprintable()
+            or any(part in ("", ".", "..") for part in parts)):
+        raise ProposalError(f'"paths" must be plain repository-relative paths: {path[:60]}')
+    return path
 
 
 @dataclass(frozen=True)
@@ -187,7 +191,7 @@ def path_matches(pattern: str, path: str) -> bool:
         else:
             out += re.escape(pattern[i])
             i += 1
-    return re.fullmatch(out, path) is not None
+    return re.fullmatch(out, path, re.I) is not None  # a floor errs upward, so case never lowers it
 
 
 def floor(paths: Sequence[str], tiers: Sequence[dict]) -> Optional[str]:
@@ -241,24 +245,29 @@ def decide(proposal: Proposal, tiers: Sequence[dict]) -> Decision:
     return Decision(proposal, tier, verdict, required, tuple(notes))
 
 
-def render(decision: Decision) -> str:
+def _md(text: str) -> str:
+    """Agent text shown as plain text: no mentions, no raw HTML, no links."""
+    return text.replace("@", "@\u200b").replace("<", "&lt;").replace("](", "]\u200b(").replace("://", ":&#47;&#47;")
+
+
+def render(decision: Decision, run_url: str = "") -> str:
     p = decision.proposal
     lines = [
-        COMMENT_MARKER,
+        COMMENT_MARKER if not run_url else f"<!-- apiary-triage run={run_url} -->",
         f"**Apiary triage proposal** (a worker's proposal, not a decision): **{decision.verdict}**",
         "",
-        p.summary,
+        _md(p.summary),
         "",
         f"- Type: `{p.type}`; risk tier: `{decision.tier}`; size: `{p.size}`",
         "- Reproduction: not attempted (this worker only reads the repository)",
     ]
     if p.paths:
         lines.append("- Likely files: " + ", ".join(f"`{x}`" for x in p.paths))
-    lines += ["", f"Why: {p.rationale}"]
+    lines += ["", f"Why: {_md(p.rationale)}"]
     if p.definition_of_done:
-        lines += ["", "Definition of done:"] + [f"- [ ] {x}" for x in p.definition_of_done]
+        lines += ["", "Definition of done:"] + [f"- [ ] {_md(x)}" for x in p.definition_of_done]
     if p.questions:
-        lines += ["", "Questions:"] + [f"- {x}" for x in p.questions]
+        lines += ["", "Questions:"] + [f"- {_md(x)}" for x in p.questions]
     if decision.notes:
         lines += [""] + [f"> {n}" for n in decision.notes]
     if decision.verdict == "ready":

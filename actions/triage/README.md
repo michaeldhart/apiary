@@ -29,20 +29,23 @@ Two jobs, so the credential and the write access are never in the same place:
 name: Apiary triage
 on:
   issues:
-    types: [opened, labeled]
+    types: [opened, labeled]   # `labeled` only counts for apiary:detected, below
 concurrency:
   group: apiary-triage-${{ github.event.issue.number }}
   cancel-in-progress: false
 permissions: {}
 jobs:
   agent:
-    if: contains(github.event.issue.labels.*.name, 'apiary:detected')
+    if: >-
+      contains(github.event.issue.labels.*.name, 'apiary:detected') &&
+      (github.event.action == 'opened' || github.event.label.name == 'apiary:detected')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       issues: read
     outputs:
+      model: ${{ steps.triage.outputs.model }}
       run: ${{ steps.triage.outputs.run }}
       result: ${{ steps.triage.outputs.result }}
       started: ${{ steps.triage.outputs.started }}
@@ -58,7 +61,8 @@ jobs:
           switch: ${{ vars.APIARY_TRIAGE }}
   post:
     needs: agent
-    if: needs.agent.outputs.run == 'true'
+    # Also when the agent job failed or timed out, so its cost and the failure are still recorded.
+    if: always() && needs.agent.result != 'skipped' && (needs.agent.outputs.run == 'true' || needs.agent.result != 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -70,13 +74,13 @@ jobs:
           result: ${{ needs.agent.outputs.result }}
           started: ${{ needs.agent.outputs.started }}
           ended: ${{ needs.agent.outputs.ended }}
-          model: claude-haiku-5-5
+          model: ${{ needs.agent.outputs.model }}
           project-token: ${{ secrets.APIARY_PROJECT_TOKEN }}
 ```
 
 4. Protect the workflow and `.apiary/**` (risk `R3`). **Turn it off:** set the variable `APIARY_TRIAGE` to `off`.
 
-It only runs for issues opened by an approver or the factory, because it spends your subscription.
+The issue form applies `apiary:detected` when the issue is opened. It only runs for issues opened by an approver or the factory, because it spends your subscription.
 
 ## Develop
 

@@ -41,10 +41,18 @@ def build_record(repo, number, meta, exit_state, usage, note):
         "cost_usd": usage["cost_usd"], "note": note[:record.NOTE_LIMIT]})
 
 
-def apply(github, repo, number, decision, labels, log):
-    """Post the proposal, then swap the state label and add type and risk labels the issue lacks."""
+def already_posted(comments, config, url):
+    marker = f"<!-- apiary-triage run={url} -->"
+    return any(config.is_factory_or_approver(author) and body.startswith(marker) for author, body in comments)
+
+
+def apply(github, repo, number, decision, labels, url, comments, config, log):
+    """Post the proposal (once per run), then swap the state label and add type and risk labels the issue lacks."""
     base = f"/repos/{repo}/issues/{number}"
-    github.request("POST", f"{base}/comments", {"body": proposal.render(decision)})
+    if already_posted(comments, config, url):
+        log("This run's proposal is already on the issue. Not posting it again.")
+    else:
+        github.request("POST", f"{base}/comments", {"body": proposal.render(decision, url)})
     names = {l["name"] for l in labels}
     add = [decision.state] + [l for l in decision.labels
                               if not any(n.startswith(l.split(":")[0] + ":") for n in names)]
@@ -70,22 +78,32 @@ def run(github, project_github, repo, number, raw_result, meta, log=print):
     except proposal.ProposalError as error:
         problem = str(error)
 
-    exit_state, note = "error", ""
+    issue = github.request("GET", f"/repos/{repo}/issues/{number}")
+    if "pull_request" in issue or not config.is_factory_or_approver((issue.get("user") or {}).get("login", "")):
+        log(f"Issue #{number} is not one this worker may triage. Nothing posted.")
+        return 0
+    exit_state, note, failed = "error", "", False
     if problem:
         note = f"No proposal posted: {problem}"
         log(f"::warning::{note}")
     else:
-        issue = github.request("GET", f"/repos/{repo}/issues/{number}")
         why = reader.eligible(issue, config)
         if why:
             note = f"Proposal discarded: the issue changed while triage ran ({why})."
             log(f"::warning::{note}")
         else:
-            apply(github, repo, number, decision, issue.get("labels", []), log)
-            exit_state = decision.exit
-            note = f"{decision.verdict}; {decision.tier}; size {decision.proposal.size}"
+            try:
+                comments = runrecord.read_comments(github, repo, number)
+                apply(github, repo, number, decision, issue.get("labels", []), meta["run_url"], comments, config, log)
+                exit_state = decision.exit
+                note = f"{decision.verdict}; {decision.tier}; size {decision.proposal.size}"
+            except GitHubError as error:
+                failed = True
+                note = f"The proposal may be only partly applied: {error}"
+                log(f"::error::{note}")
     rec = build_record(repo, number, meta, exit_state, usage, note)
-    return runrecord.run(github, project_github, repo, rec, log)
+    code = runrecord.run(github, project_github, repo, rec, log)
+    return 2 if failed else code
 
 
 def main(env=os.environ):
