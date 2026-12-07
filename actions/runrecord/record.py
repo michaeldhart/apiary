@@ -174,7 +174,9 @@ def _duration(seconds: int) -> str:
 
 
 def _money(value: Optional[float]) -> str:
-    return "cost not reported" if value is None else f"${value:,.2f}"
+    if value is None:
+        return "cost not reported"
+    return f"${value:,.2f}" if value == 0 or value >= 0.01 else f"${value:.4f}"  # a few cents is real money here
 
 
 def _data(record: Record) -> str:

@@ -190,6 +190,8 @@ MUTANTS = [
     ('proposal.py', 'failure reasons not screened', 'detail = ": " + _text(" ".join(result["result"].split())[:160], "result", 160, prose=False)', 'detail = ": " + " ".join(result["result"].split())[:160]'),
     ('proposal.py', 'failure reasons not cut', '[:160], "result", 160, prose=False)', '[:1600], "result", 1600, prose=False)'),
     ('proposal.py', 'terminal reason ignored', 'why = result.get("terminal_reason") if isinstance(result.get("terminal_reason"), str) else None', 'why = None'),
+    ('record.py', 'small costs rounded away', 'return f"${value:,.2f}" if value == 0 or value >= 0.01 else f"${value:.4f}"', 'return f"${value:,.2f}"'),
+    ('proposal.py', 'the prompt hides the limits', 'Limits, and an answer that breaks any of them is thrown away', 'Be careful'),
 ]
 
 

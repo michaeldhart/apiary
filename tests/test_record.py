@@ -182,6 +182,14 @@ class Comments(unittest.TestCase):
         for text in ("triage", "pass", "2m 30s", "$0.42", "12", "5,000", f"actions/runs/100", "This issue so far: 1 run,"):
             self.assertIn(text, body)
 
+    def test_small_costs_show_enough_digits_to_be_seen(self):
+        _, body = self.body(cost_usd=0.00445386)
+        self.assertIn("$0.0045", body)
+        _, free = self.body(cost_usd=0)
+        self.assertIn("Cost: $0.00", free)
+        _, tenth = self.body(cost_usd=0.1)
+        self.assertIn("$0.10", tenth)
+
     def test_an_unpriced_run_says_so(self):
         _, body = self.body(cost_usd=None)
         self.assertIn("cost not reported", body)

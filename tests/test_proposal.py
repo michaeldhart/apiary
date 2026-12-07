@@ -261,6 +261,12 @@ class Prompt(unittest.TestCase):
         self.assertNotIn("comment 3", newest)
         self.assertIn("[cut off]", text)
 
+    def test_the_prompt_states_every_limit_the_answer_is_checked_against(self):
+        text = proposal.build_prompt("t", "b", [], TIERS)
+        for name in ("summary", "rationale", "item", "dod", "questions", "paths"):
+            self.assertIn(str(proposal.LIMITS[name]), text)
+        self.assertIn("thrown away", text)
+
     def test_no_rules_is_said_plainly(self):
         self.assertIn("(none configured)", proposal.build_prompt("t", "b", [], []))
 
