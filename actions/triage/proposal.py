@@ -65,6 +65,9 @@ Answer with ONLY one JSON object, no other text, with exactly these fields:
  "definition_of_done": ["testable check", ...], "questions": ["question for the owner", ...],
  "paths": ["repo-relative file the change would touch", ...], "rationale": "why this tier, size and verdict"}}
 "questions" must have at least one entry unless the verdict is "ready".
+Limits, and an answer that breaks any of them is thrown away: summary at most {LIMITS['summary']} characters; rationale
+at most {LIMITS['rationale']} characters; each other text item at most {LIMITS['item']} characters; at most {LIMITS['dod']}
+definition-of-done items, {LIMITS['questions']} questions and {LIMITS['paths']} paths. Be brief. No line breaks inside a value.
 
 {DATA_START}
 Title: {_clip(title, 200)}
