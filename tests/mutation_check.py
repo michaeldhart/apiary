@@ -13,7 +13,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACTIONS = os.path.join(HERE, "..", "actions")
-SOURCES = ("gatekeeper", "runrecord", "triage")  # copied side by side, so imports between them still work
+SOURCES = ("gatekeeper", "runrecord", "triage", "plan")  # copied side by side, so imports between them still work
 
 MUTANTS = [
     # (file, what is broken, original text, broken text)
@@ -192,13 +192,83 @@ MUTANTS = [
     ('proposal.py', 'terminal reason ignored', 'why = result.get("terminal_reason") if isinstance(result.get("terminal_reason"), str) else None', 'why = None'),
     ('record.py', 'small costs rounded away', 'return f"${value:,.2f}" if value == 0 or value >= 0.01 else f"${value:.4f}"', 'return f"${value:,.2f}"'),
     ('proposal.py', 'the prompt hides the limits', 'Limits, and an answer that breaks any of them is thrown away', 'Be careful'),
+    ('binding.py', 'issue digest ignores the title', 'json.dumps([title or "", body or ""], ensure_ascii=True)', 'json.dumps(["", body or ""], ensure_ascii=True)'),
+    ('binding.py', 'issue digest ignores the body', 'json.dumps([title or "", body or ""], ensure_ascii=True)', 'json.dumps([title or "", ""], ensure_ascii=True)'),
+    ('binding.py', 'title and body can trade text', 'return digest(json.dumps([title or "", body or ""], ensure_ascii=True))', 'return digest((title or "") + (body or ""))'),
+    ('binding.py', 'plan digest depends on key order', 'json.dumps(plan, sort_keys=True, ensure_ascii=True', 'json.dumps(plan, ensure_ascii=True'),
+    ('binding.py', 'unknown approval time trusted', '    if not approved_at:', '    if False:'),
+    ('binding.py', 'too many renames trusted', '    if more_title_changes:', '    if False:'),
+    ('binding.py', 'edits after approval trusted', '    if last_edited_at and last_edited_at >= approved_at:', '    if False:'),
+    ('binding.py', 'same-second edits trusted', 'last_edited_at >= approved_at', 'last_edited_at > approved_at'),
+    ('binding.py', 'renames after approval trusted', '    if any(t >= approved_at for t in title_changes):', '    if False:'),
+    ('binding.py', 'same-second renames trusted', 'any(t >= approved_at for t in title_changes)', 'any(t > approved_at for t in title_changes)'),
+    ('binding.py', 'edited comments trusted', 'return bool(created_at) and created_at == updated_at', 'return True'),
+    ('binding.py', 'comments without times trusted', 'return bool(created_at) and created_at == updated_at', 'return created_at == updated_at'),
+    ('binding.py', 'a missing plan record trusted', '    if not isinstance(recorded, dict):', '    if False:'),
+    ('binding.py', 'edited plan comments trusted', '    if not comment_unedited(comment_created, comment_updated):', '    if False:'),
+    ('binding.py', 'a changed plan trusted', '    if recorded.get("plan_sha256") != plan_digest(plan):', '    if False:'),
+    ('binding.py', 'a changed issue trusted', '    if recorded.get("issue_sha256") != issue_digest(title, body):', '    if False:'),
+    ('plan.py', 'unknown plan fields accepted', '    unknown, missing = sorted(set(raw) - _FIELDS), sorted(_FIELDS - set(raw))\n    if unknown or missing:', '    unknown, missing = sorted(set(raw) - _FIELDS), sorted(_FIELDS - set(raw))\n    if missing:'),
+    ('plan.py', 'missing plan fields accepted', '    if unknown or missing:', '    if unknown:'),
+    ('plan.py', 'any verdict accepted', '    if raw["verdict"] not in VERDICTS:', '    if False:'),
+    ('plan.py', 'any tier accepted', '    if raw["tier"] not in proposal.TIERS:', '    if False:'),
+    ('plan.py', 'any build budget accepted', '    if isinstance(turns, bool) or not isinstance(turns, int) or not 1 <= turns <= LIMITS["turns"]:', '    if False:'),
+    ('plan.py', 'true accepted as a budget', '    if isinstance(turns, bool) or not isinstance(turns, int)', '    if not isinstance(turns, int)'),
+    ('plan.py', 'file entries unchecked', 'if not isinstance(entry, dict) or set(entry) != {"path", "change"}:', 'if False:'),
+    ('plan.py', 'a bounce without questions accepted', '    if plan.verdict != "planned" and not questions:', '    if False:'),
+    ('plan.py', 'path floors ignored', 'required = proposal.floor([p for p, _ in plan.files], tiers)', 'required = None'),
+    ('plan.py', "the issue's tier ignored", 'candidates = [t for t in (plan.tier, required, issue_tier) if t]', 'candidates = [t for t in (plan.tier, required) if t]'),
+    ('plan.py', "the worker's tier ignored", 'candidates = [t for t in (plan.tier, required, issue_tier) if t]', "candidates = [t for t in (required, issue_tier, 'R0') if t]"),
+    ('plan.py', 'a raised tier not reported', 'raised = issue_tier if issue_tier and tier > issue_tier else None', 'raised = None'),
+    ('plan.py', 'thin plans accepted', '        if missing:\n            verdict = "needs-spec"', '        if False:\n            verdict = "needs-spec"'),
+    ('plan.py', 'tests first not required', '("tests first", plan.tests_first), ', ''),
+    ('plan.py', 'mentions and links allowed in the plan comment', '    return proposal._md(text)', '    return text'),
+    ('plan.py', 'the plan is not recorded', '"plan": p.to_json()}', '"plan": {}}'),
+    ('plan.py', 'dashes not escaped in recorded data', 'data = json.dumps(recorded, sort_keys=True).replace("--", "-\\\\u002d")', 'data = json.dumps(recorded, sort_keys=True)'),
+    ('plan.py', 'any comment read as a plan record', 'or not body.startswith("<!-- apiary-plan"):', ':'),
+    ('plan.py', 'the first data block read, not the last', 'start = body.rfind(DATA_OPEN)', 'start = body.find(DATA_OPEN)'),
+    ('plan.py', 'recorded plan unchecked', '          and isinstance(data["plan"], dict))', '          )'),
+    ('plan.py', 'the prompt hides the limits', 'Limits, and an answer that breaks any of them is thrown away', 'Limits:'),
+    ('plan.py', 'issue text can close the data block', '.replace(DATA_START, "[removed]").replace(DATA_END, "[removed]")', ''),
+    ('plan.py', 'unlimited comments in the prompt', 'comments[-5:]', 'comments'),
+    ('plan_reader.py', 'any state accepted for planning', '    if result.state != "ready" or states != ["apiary:ready"]:', '    if False:'),
+    ('plan_reader.py', 'extra states accepted for planning', ' or states != ["apiary:ready"]:', ':'),
+    ('plan_reader.py', 'label history lag ignored', '        if rules.history_matches(events, labels):\n            break', '        if True:\n            break'),
+    ('plan_reader.py', 'closed issues planned', '    if issue.get("state") != "open":', '    if False:'),
+    ('plan_reader.py', 'pull requests planned', '    if "pull_request" in issue:', '    if False:'),
+    ('plan_reader.py', 'edits after ready ignored', 'why = binding.unchanged_since(approved_at, edited, renames, more)', 'why = None'),
+    ('plan_reader.py', 'approval time wrong', 'approved_at = result.accepted_at.get("ready")', 'approved_at = "9999-01-01T00:00:00Z"'),
+    ('plan_reader.py', 'plan off switch ignored', 'if switch.strip().lower() == "off":', 'if False:'),
+    ('plan_reader.py', "strangers' comments reach the planner", 'trusted = [(a, b) for a, b in comments if config.is_factory_or_approver(a)]', 'trusted = list(comments)'),
+    ('plan_reader.py', 'run records reach the planner', 'people = [(a, b) for a, b in trusted if not b.startswith("<!--")]', 'people = trusted'),
+    ('plan_reader.py', 'the triage note ignored', 'triage = next((b for a, b in reversed(trusted) if b.startswith("<!-- apiary-triage")), "")', 'triage = ""'),
+    ('plan_reader.py', 'the digest covers the wrong text', 'binding.issue_digest(details["title"], details["body"])}', 'binding.issue_digest(details["title"], "")}'),
+    ('plan_reader.py', 'renames not read', '[n["createdAt"] for n in items["nodes"] if n]', '[]'),
+    ('plan_reader.py', 'more renames ignored', 'bool(items["pageInfo"]["hasNextPage"])', 'False'),
+    ('plan_reader.py', 'plan prompt not written', 'f.write(prompt)', 'pass'),
+    ('plan_poster.py', 'plans posted for changed issues', 'if not why and binding.issue_digest(details["title"], details["body"]) != meta.get("issue_sha"):', 'if False:'),
+    ('plan_poster.py', 'issue state not rechecked', '        if why:\n            note = f"Plan discarded', '        if False:\n            note = f"Plan discarded'),
+    ('plan_poster.py', 'tier floors not applied', 'plan.validate(proposal.answer_from_result(result)), tiers, issue_tier(labels))', 'plan.validate(proposal.answer_from_result(result)), [], issue_tier(labels))'),
+    ('plan_poster.py', "the issue's tier ignored", 'plan.validate(proposal.answer_from_result(result)), tiers, issue_tier(labels))', 'plan.validate(proposal.answer_from_result(result)), tiers, None)'),
+    ('plan_poster.py', 'the ready label kept', 'remove = ["apiary:ready"] +', 'remove = [] +'),
+    ('plan_poster.py', 'a raised risk not labelled', '(decision.raised or not old_risk)', '(not old_risk)'),
+    ('plan_poster.py', 'the old risk label kept', '([l for l in old_risk if l != f"risk:{decision.tier}"] if decision.raised else [])', '[]'),
+    ('plan_poster.py', 'plans posted twice on a retry', '    if already_posted(comments, config, url):', '    if False:'),
+    ('plan_poster.py', 'strangers can block a plan', 'config.is_factory_or_approver(author) and body.startswith(marker)', 'body.startswith(marker)'),
+    ('plan_poster.py', 'partial failures not recorded', '            except GitHubError as error:\n                failed = True', '            except ZeroDivisionError as error:\n                failed = True'),
+    ('plan_poster.py', 'partial failures exit cleanly', 'return 2 if failed else code', 'return code'),
+    ('plan_poster.py', 'failures recorded as passes', 'exit_state, note, failed = "error", "", False', 'exit_state, note, failed = "pass", "", False'),
+    ('plan_poster.py', 'plan runs recorded as triage', 'station="plan")', 'station="triage")'),
+    ('plan_poster.py', 'the plan digest not recorded', 'binding.plan_digest(decision.plan.to_json()))\n        github', '"")\n        github'),
+    ('plan_poster.py', 'pull requests get plans', '    if "pull_request" in issue:\n        log(', '    if False:\n        log('),
 ]
 
 
 def run_tests(work):
     env = dict(os.environ, GATEKEEPER_DIR=os.path.join(work, "actions", "gatekeeper"),
                RUNRECORD_DIR=os.path.join(work, "actions", "runrecord"),
-               TRIAGE_DIR=os.path.join(work, "actions", "triage"), PYTHONDONTWRITEBYTECODE="1")
+               TRIAGE_DIR=os.path.join(work, "actions", "triage"), PLAN_DIR=os.path.join(work, "actions", "plan"),
+               PYTHONDONTWRITEBYTECODE="1")
     done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE],
                           capture_output=True, text=True, env=env, timeout=120)
     ran = re.search(r"^Ran (\d+) tests", done.stderr, re.M)

@@ -1,0 +1,91 @@
+name: Apiary plan agent (reader)
+description: Runs a read-only Claude worker on an accepted issue and outputs its answer. Holds the Claude credential and cannot write to GitHub (PLAN.md section 10.6).
+inputs:
+  claude-token:
+    description: Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN).
+    required: true
+  github-token:
+    description: Token with issues read and contents read.
+    required: false
+    default: ${{ github.token }}
+  model:
+    description: Model for the worker.
+    required: false
+    default: claude-sonnet-5-5
+  claude-version:
+    description: Exact version of the @anthropic-ai/claude-code package.
+    required: false
+    default: "2.1.337"
+  max-turns:
+    description: Most turns the worker may take.
+    required: false
+    default: "30"
+  switch:
+    description: Set to "off" to disable (usually the APIARY_PLAN variable).
+    required: false
+    default: ""
+outputs:
+  run:
+    description: "true if the agent ran."
+    value: ${{ steps.prepare.outputs.run }}
+  result:
+    description: The agent's JSON result (untrusted).
+    value: ${{ steps.finish.outputs.result }}
+  started:
+    description: When the run started.
+    value: ${{ steps.prepare.outputs.started }}
+  issue-sha:
+    description: Fingerprint of the issue text the worker read.
+    value: ${{ steps.prepare.outputs.issue_sha }}
+  model:
+    description: The model the worker was asked to use.
+    value: ${{ inputs.model }}
+  ended:
+    description: When the run ended.
+    value: ${{ steps.finish.outputs.ended }}
+runs:
+  using: composite
+  steps:
+    - name: Check the issue and write the prompt
+      id: prepare
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_PLAN: ${{ inputs.switch }}
+        APIARY_PROMPT_FILE: ${{ runner.temp }}/apiary-plan-prompt.txt
+      run: python3 "$GITHUB_ACTION_PATH/../plan_reader.py" prepare
+
+    - name: Ask the worker (read-only tools, no network tools)
+      if: steps.prepare.outputs.run == 'true'
+      shell: bash
+      env:
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-token }}
+        APIARY_MODEL: ${{ inputs.model }}
+        APIARY_VERSION: ${{ inputs.claude-version }}
+        APIARY_MAX_TURNS: ${{ inputs.max-turns }}
+        APIARY_PROMPT_FILE: ${{ runner.temp }}/apiary-plan-prompt.txt
+        APIARY_CLAUDE_OUT: ${{ runner.temp }}/apiary-plan-result.json
+      run: |
+        set +e   # the runner starts bash with -e; a failed worker must still reach the next step
+        set -u
+        if ! npm install --global --silent "@anthropic-ai/claude-code@${APIARY_VERSION}"; then
+          echo "::error::Could not install the Claude CLI. The run will be recorded as an error."
+          exit 0
+        fi
+        # Only these built-in tools exist, MCP tools are removed, and nothing may ask for permission.
+        # The prompt arrives on stdin.
+        cat "$APIARY_PROMPT_FILE" | timeout 8m claude -p "Plan the work described on stdin. Answer with the JSON object only." \
+          --model "$APIARY_MODEL" --output-format json --max-turns "$APIARY_MAX_TURNS" \
+          --tools "Read,Grep,Glob" --disallowedTools "mcp__*" --permission-prompts none \
+          --no-session-persistence > "$APIARY_CLAUDE_OUT" 2> "$RUNNER_TEMP/apiary-plan-stderr.txt"
+        echo "The worker exited with status $?."
+        head -c 1000 "$RUNNER_TEMP/apiary-plan-stderr.txt" || true
+
+    - name: Collect the answer
+      id: finish
+      if: steps.prepare.outputs.run == 'true'
+      shell: bash
+      env:
+        APIARY_CLAUDE_OUT: ${{ runner.temp }}/apiary-plan-result.json
+        APIARY_STARTED: ${{ steps.prepare.outputs.started }}
+      run: python3 "$GITHUB_ACTION_PATH/../plan_reader.py" finish

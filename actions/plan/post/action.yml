@@ -1,0 +1,50 @@
+name: Apiary plan poster
+description: Validates the planning worker answer, then posts the plan, labels and run record. Writes to the issue and holds no Claude credential (PLAN.md section 10.6).
+inputs:
+  result:
+    description: The agent job's `result` output.
+    required: true
+  issue-sha:
+    description: The agent job's `issue-sha` output.
+    required: false
+    default: ""
+  started:
+    description: The agent job's `started` output.
+    required: false
+    default: ""
+  ended:
+    description: The agent job's `ended` output.
+    required: false
+    default: ""
+  model:
+    description: The model the worker was asked to use (for the run record).
+    required: false
+    default: ""
+  billing:
+    description: '"subscription" or "api".'
+    required: false
+    default: subscription
+  github-token:
+    description: Token with issues write and contents read.
+    required: false
+    default: ${{ github.token }}
+  project-token:
+    description: Optional token that can write the project board.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Post the plan
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_RESULT: ${{ inputs.result }}
+        APIARY_ISSUE_SHA: ${{ inputs.issue-sha }}
+        APIARY_STARTED: ${{ inputs.started }}
+        APIARY_ENDED: ${{ inputs.ended }}
+        APIARY_MODEL: ${{ inputs.model }}
+        APIARY_BILLING: ${{ inputs.billing }}
+        APIARY_PROJECT_TOKEN: ${{ inputs.project-token }}
+        APIARY_FACTORY_VERSION: ${{ github.action_ref }}
+      run: python3 "$GITHUB_ACTION_PATH/../plan_poster.py"

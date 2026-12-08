@@ -32,9 +32,9 @@ def run_url(repo, env):
     return url if attempt in ("", "1") else f"{url}/attempts/{attempt}"
 
 
-def build_record(repo, number, meta, exit_state, usage, note):
+def build_record(repo, number, meta, exit_state, usage, note, station="triage"):
     return record.validate({
-        "schema": 1, "hive": repo, "issue": number, "station": "triage", "run_url": meta["run_url"],
+        "schema": 1, "hive": repo, "issue": number, "station": station, "run_url": meta["run_url"],
         "started": meta["started"], "ended": meta["ended"], "exit": exit_state,
         "billing": meta.get("billing") or "subscription", "model": meta.get("model") or None,
         "config": meta.get("config") or None, "turns": usage["turns"], "tokens": usage["tokens"],

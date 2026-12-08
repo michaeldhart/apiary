@@ -34,6 +34,7 @@ Status: **draft 0.1** (2026-11-10)
 | D22 | Factory code ships as a **shared composite action** pinned to a commit, plus a small caller file and config in each hive | Replaces the earlier "shared workflow" idea (§10.2). A hive gets a new version only through a PR that moves the pin. |
 | D23 | The gatekeeper enforces from day one, with an off switch | It removes invalid state labels and says why (§10.3). |
 | D24 | Agents run in a read-only job with the Claude CLI; a separate job validates and posts | The credential and write access never share a job; the agent never touches GitHub (§10.5). |
+| D25 | An approval counts only while the text it covered is unchanged | Rules in `actions/plan/binding.py`: fail closed on any edit at or after the approval (§10.6). |
 
 **Pending decisions:** none blocking. Post-MVP candidates: API-key credential, GitHub Pro for hive-repo rulesets, separate agent sandbox (§3).
 
@@ -385,7 +386,7 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - **Compliance** at work: audit trail and approval records should satisfy it by design.
 - **Sandbox escape is demonstrated, not theoretical** (Ona): agents route around denylists and sandboxes just to finish a task. Needs real isolation and egress control; see principle 14.
 - **Spec quality** is the main quality lever; under-specified issues produce rough output.
-- **Approvals are not bound to content:** an issue's text can change after a human approves it. Required before the Build agent exists (§10.3).
+- **Approvals are bound to content only where checked:** the rules exist (`binding.py`, D25) and plan enforces them for `ready`; Build must enforce them for `plan-approved` (§10.6).
 - **Taste/UX blind spot**: no automated gate catches it; needs human dogfooding and a design reference.
 - **Upfront human cost**: expect days of full-time effort building the factory before the steady-state savings appear.
 - **Feature bloat** from cheap output.
@@ -431,7 +432,7 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - [x] Slice 1 built and merged: `apiary` PR #1 (merge commit `9d9764b`); deferred findings in `apiary` issue #3.
 - [x] `eyes-on-hawkeye` PR #11 merged and the live check run (§10.3).
 - [x] Slice 0: ruleset on `apiary` `main` applied.
-- [ ] Before the Build slice: bind approvals to the issue's content (§10.3 limits).
+- [~] Bind approvals to the issue's content: rules and the `ready` check done in slice 4 (§10.6); Build must enforce them for `plan-approved` in slice 6.
 - [ ] The owner sets GitHub notifications for new issues in `eyes-on-hawkeye` (D19).
 - [ ] Set the Triage graduation thresholds (§2.2) once there is agreement data.
 - [x] Pick a naming theme: Apiary (D5, §8).
@@ -595,7 +596,7 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 | 1 | **Gatekeeper:** enforce the state labels | No | Fixes the run 2 mislabel; no secrets |
 | 2 | Run record (turns, tokens, time, cost) and board updates (§10.4) | No | So cost is measured from the first agent run |
 | 3 | Triage agent: read-only, posts a proposal (§10.5) | Yes | First Claude run, lowest risk (needs the credential, D17) |
-| 4 | Plan agent | Yes | Also read-only |
+| 4 | Plan agent (§10.6) | Yes | Also read-only |
 | 5 | Reviewer agent | Yes | Read-only, and the most valuable step in the hand runs |
 | 6 | Build agent | Yes | Writes code, so it comes last |
 
@@ -648,7 +649,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 **Limits.**
 - It corrects after the fact (a wrong label is visible briefly). It cannot tell an interactive Claude session using the owner's token from the owner: it catches mistakes, not impersonation, until automated runs have their own identity (D15).
 - **Labels applied with a workflow's default token start no run**, so they are not checked until another label event. **Anything that acts on a state must replay the history itself, not trust the label** (Build's claim check, slice 6). Revisit when factory workflows apply labels (slice 3).
-- **An approval is not bound to the issue's text.** On a public repository an outside author can edit the body after `ready` or `plan-approved`. **This must be solved before Build exists.**
+- **An approval is bound to the issue's text only where it is checked (D25, §10.6).** The rules exist and the plan worker enforces them for `ready`; Build must enforce them for `plan-approved` before it starts, and **that wiring is required in slice 6**.
 - A pull request from a fork never counts, even after a maintainer merges it.
 - The late-removal comment depends on the one triggering run; if GitHub replaces a queued run with a newer one, the comment is not posted (the labels are still correct).
 - History is judged against today's pull request links and approver list: unlinking a pull request, or changing an approver's login, can move an issue back.
@@ -734,3 +735,29 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 **First live run (2026-12-07, `eyes-on-hawkeye` #16): the failure path worked, the success path is still unproven.** Both runs (opened and labeled both fire for an issue created with the label) failed in the same way, and each recorded an `error` run record with the issue's labels untouched, as designed. Two causes, both found by a throwaway debug workflow on a scratch branch (removed after): the secret had been pasted with a **line break** in it (the CLI reported "Invalid Authorization header value ... contains a line break"), and the step script ran under the runner's `bash -e`, so a failing worker stopped the step before it could record why. Fixes: `set +e` in the action, the CLI's own failure reason in the run record's note, and `--permission-prompts none` restored (the reviewer thought it was not a real flag; `--help` lists it). Lesson: **a secret must be a single line**; check with the setup guide before pasting.
 
 **Second live run (same day, same issue): the real path works end to end up to validation.** With the secret fixed and the pin bumped, the worker ran: 8 turns, 10 input, 2,359 output, 54,476 cache-read and 13,643 cache-write tokens, **$0.0045** (the CLI's own estimate; covered by the subscription), 19 seconds, all recorded correctly. Its answer was rejected because the `rationale` was empty or over 600 characters, so no proposal was posted, no labels changed, and the run record said why: the checks held. The prompt did not state the limits, so it now does. The board update needs the `APIARY_PROJECT_TOKEN` secret, which is not set (board fields stay empty, with a warning in the log). Costs under a cent now show four decimals (they showed as `$0.00`).
+
+### 10.6 Slice 4: the plan agent, and binding approvals to what was approved
+
+*Approved 2026-12-07. A second read-only Claude worker, built on the triage shape (D24). It plans only; a human applies `apiary:plan-approved`.*
+
+**Trigger and shape.** The label `apiary:ready` (applied by an approver) starts two jobs, as in triage: the reader job holds the token and can only read; the poster job can write and holds no token. The worker reads the issue, the latest triage note, the hive's `tiers` and the repository with `Read`, `Grep` and `Glob`, and answers with one JSON object: verdict (`planned`, `needs-spec`, `needs-info`), tier, summary, approach, files (path and change), tests to write first, acceptance checks, rollback, risks, questions and a build budget in turns. The default model is `claude-sonnet-5-5` ("a strong worker" in §2.3), unverified for this token until the live check.
+
+**Plan lint (rules, not the worker).** The tier is at least the path floor of the files the plan names *and* the tier the issue already has; the factory raises the `risk:` label when the plan needs it (never lowers it) and says so. A `planned` verdict with no approach, files, tests first or acceptance checks becomes `needs-spec`. An answer outside the limits, with a credential-looking string, an odd path or an unknown field is thrown away: nothing is posted, labels stay, and the run record (exit `error`) still counts the cost. On success: `apiary:planned` replaces `apiary:ready`; a bounce sets `needs-spec` or `needs-info` with questions.
+
+**Binding (D25).** On a public repository anyone can edit an issue's text after an approver has read it. `actions/plan/binding.py` holds the rules, which fail closed:
+- *Before planning:* the issue must be **validly** `apiary:ready` (the gatekeeper's replay, including who applied it) and its title and body must not have been edited, nor the title renamed, at or after the time `ready` was applied (GitHub's `lastEditedAt` and rename events; a same-second edit counts as after). After an edit, an approver removes `ready` and applies it again. The poster re-checks, and also compares the issue's fingerprint with the one the worker read, so an edit while the worker runs discards the plan.
+- *For the plan:* the plan comment records a fingerprint of the issue text and of the plan (and the plan itself). `plan_still_approved` says an approval no longer counts if the plan comment was ever edited, the plan differs from its record, the issue text differs from its fingerprint, or the issue was edited after the approval. **Slice 6 (Build) must call it before starting and on every restart; until then nothing consumes `plan-approved`.**
+
+**Not here.** Plan revision cycles (§2.3 allows two) and the plan-lint check that acceptance items are *testable* (it checks only that they exist); Build's use of the binding; per-hive caps on subscription use.
+
+**Known limits.** As triage: the CLI loads the checked-out default branch's `CLAUDE.md` and hooks (no `--bare` with a subscription token); the token is visible to the worker's process; the files named in the plan decide the floor; the worker's cost is an estimate. Labels applied by the poster start no workflow, which is wanted here.
+
+**Files.** `actions/plan/` (`binding.py` and `plan.py` pure; `plan_reader.py`, `plan_poster.py`; `agent/` and `post/` actions; README), `tests/test_binding.py`, `test_plan.py`, `test_plan_adapters.py`, and the mutation check now covers four actions.
+
+**Definition of done**
+- [x] Binding rules are pure and tested, including same-second edits, renames, edited comments and missing data.
+- [x] Plan schema, tier and lint decisions, comment rendering, recorded digests and prompt are pure and tested.
+- [x] Reader and poster tested against a fake GitHub (eligibility including a stranger's `ready`, edits, stale state, bad answers, retries, partial failures).
+- [x] The mutation check covers all of it (244 breakages across four actions, all caught).
+- [ ] Independent review.
+- [ ] Hawkeye install (caller workflow) and a live check on a throwaway issue.
