@@ -273,3 +273,13 @@ class Prompt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinkNeutralizing(unittest.TestCase):
+    def test_urls_stop_linking_but_still_read_as_written(self):
+        text = "See https://example.com/a and www.example.com, sitemap https://eyesonhawkeye.com/sitemap.xml"
+        out = proposal._md(text)
+        self.assertNotIn("://", out)
+        self.assertNotIn("www.", out)
+        self.assertNotIn("&#47;", out)
+        self.assertEqual(out.replace("\u200b", ""), text)
