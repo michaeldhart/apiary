@@ -249,8 +249,11 @@ def decide(proposal: Proposal, tiers: Sequence[dict]) -> Decision:
 
 
 def _md(text: str) -> str:
-    """Agent text shown as plain text: no mentions, no raw HTML, no links."""
-    return text.replace("@", "@\u200b").replace("<", "&lt;").replace("](", "]\u200b(").replace("://", ":&#47;&#47;")
+    """Agent text shown as plain text: no mentions, no raw HTML, no links.
+
+    A zero-width space stops GitHub turning a URL into a link and shows as nothing, so the text reads as written.
+    """
+    return text.replace("@", "@\u200b").replace("<", "&lt;").replace("](", "]\u200b(").replace("://", ":/\u200b/").replace("www.", "www\u200b.")
 
 
 def render(decision: Decision, run_url: str = "") -> str:
