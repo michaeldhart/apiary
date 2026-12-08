@@ -32,9 +32,9 @@ def run_url(repo, env):
     return url if attempt in ("", "1") else f"{url}/attempts/{attempt}"
 
 
-def build_record(repo, number, meta, exit_state, usage, note):
+def build_record(repo, number, meta, exit_state, usage, note, station="triage"):
     return record.validate({
-        "schema": 1, "hive": repo, "issue": number, "station": "triage", "run_url": meta["run_url"],
+        "schema": 1, "hive": repo, "issue": number, "station": station, "run_url": meta["run_url"],
         "started": meta["started"], "ended": meta["ended"], "exit": exit_state,
         "billing": meta.get("billing") or "subscription", "model": meta.get("model") or None,
         "config": meta.get("config") or None, "turns": usage["turns"], "tokens": usage["tokens"],
@@ -42,8 +42,11 @@ def build_record(repo, number, meta, exit_state, usage, note):
 
 
 def already_posted(comments, config, url):
-    marker = f"<!-- apiary-triage run={url} -->"
-    return any(config.is_factory_or_approver(author) and body.startswith(marker) for author, body in comments)
+    """True if this run, on any attempt, already posted. A retry has a new attempt URL, not a new run."""
+    marker = "<!-- apiary-triage run=" + url.split("/attempts/")[0]
+    def same_run(body):
+        return body.startswith(marker) and body[len(marker):].startswith((" -->", "/attempts/"))
+    return any(config.is_factory_or_approver(author) and same_run(body) for author, body in comments)
 
 
 def apply(github, repo, number, decision, labels, url, comments, config, log):
