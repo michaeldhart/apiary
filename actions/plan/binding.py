@@ -49,14 +49,20 @@ def comment_unedited(created_at: str, updated_at: str) -> bool:
 
 def plan_still_approved(recorded: dict, plan: dict, title: str, body: str, approved_at: Optional[str],
                         last_edited_at: Optional[str], title_changes: Sequence[str],
-                        comment_created: str, comment_updated: str, more_title_changes: bool = False) -> Optional[str]:
+                        comment_created: str, comment_updated: str, more_title_changes: bool = False,
+                        comment_by_trusted: bool = False) -> Optional[str]:
     """Why a plan approval no longer covers what is there now, or None if it still does.
 
     `recorded` holds the digests the planner wrote beside its plan; `plan` is the plan as read from
-    the comment now. Build must check this before it starts, and again on every restart.
+    the comment now. Build must check this before it starts, and again on every restart. Build must also
+    take exactly one plan comment and refuse if there are several.
     """
     if not isinstance(recorded, dict):
         return "the plan comment has no record of what was planned"
+    if not comment_by_trusted:
+        return "the plan comment was not posted by the factory or an approver"
+    if not approved_at or comment_created >= approved_at:
+        return "the plan comment was posted at or after the approval, so the approval cannot cover it"
     if not comment_unedited(comment_created, comment_updated):
         return "the plan comment was edited after it was posted"
     if recorded.get("plan_sha256") != plan_digest(plan):

@@ -36,8 +36,11 @@ def issue_tier(labels):
 
 
 def already_posted(comments, config, url):
-    marker = f"<!-- apiary-plan run={url} -->"
-    return any(config.is_factory_or_approver(author) and body.startswith(marker) for author, body in comments)
+    """True if this run, on any attempt, already posted. A retry has a new attempt URL, not a new run."""
+    marker = "<!-- apiary-plan run=" + url.split("/attempts/")[0]
+    def same_run(body):
+        return body.startswith(marker) and body[len(marker):].startswith((" -->", "/attempts/"))
+    return any(config.is_factory_or_approver(author) and same_run(body) for author, body in comments)
 
 
 def apply(github, repo, number, decision, labels, url, issue_sha, comments, config, log):
@@ -93,7 +96,7 @@ def run(github, project_github, repo, number, raw_result, meta, log=print):
         else:
             try:
                 comments = runrecord.read_comments(github, repo, number)
-                apply(github, repo, number, decision, labels, meta["run_url"], meta["issue_sha"], comments, config, log)
+                apply(github, repo, number, decision, details["labels"], meta["run_url"], meta["issue_sha"], comments, config, log)
                 exit_state = decision.exit
                 note = f"{decision.verdict}; {decision.tier}; about {decision.plan.budget_turns} build turns"
             except GitHubError as error:

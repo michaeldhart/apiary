@@ -318,6 +318,20 @@ class Post(unittest.TestCase):
         self.assertEqual(plans(retry), [])
         self.assertEqual(retry.labels_added(), ["apiary:planned"])
 
+    def test_a_retry_on_a_later_attempt_does_not_post_the_plan_twice(self):
+        fake = FakeGitHub()
+        post(fake, result())
+        first = plans(fake)[0]
+        retry = FakeGitHub(comments=[{"user": {"login": "github-actions[bot]"}, "body": first}])
+        post(retry, result(), dict(META, run_url=META["run_url"] + "/attempts/2"))
+        self.assertEqual(plans(retry), [])
+
+    def test_a_different_run_with_a_similar_number_is_not_the_same_run(self):
+        other = {"user": {"login": "github-actions[bot]"}, "body": "<!-- apiary-plan run=https://github.com/%s/actions/runs/95 -->" % REPO}
+        fake = FakeGitHub(comments=[other])
+        post(fake, result(), dict(META, run_url=f"https://github.com/{REPO}/actions/runs/9"))
+        self.assertEqual(len(plans(fake)), 1)
+
     def test_a_strangers_copy_of_the_marker_does_not_block_posting(self):
         forged = {"user": {"login": "stranger"}, "body": f"<!-- apiary-plan run={META['run_url']} -->"}
         fake = FakeGitHub(comments=[forged])

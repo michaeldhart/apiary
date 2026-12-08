@@ -190,7 +190,7 @@ class Render(unittest.TestCase):
         recorded["plan_sha256"] = binding.plan_digest(d.plan.to_json())
         recorded["issue_sha256"] = binding.issue_digest("T", "B")
         self.assertIsNone(binding.plan_still_approved(
-            recorded, recorded["plan"], "T", "B", "2026-01-01T10:05:00Z", None, [], "2026-01-01T10:00:00Z", "2026-01-01T10:00:00Z"))
+            recorded, recorded["plan"], "T", "B", "2026-01-01T10:05:00Z", None, [], "2026-01-01T10:00:00Z", "2026-01-01T10:00:00Z", comment_by_trusted=True))
 
 
 class Prompt(unittest.TestCase):

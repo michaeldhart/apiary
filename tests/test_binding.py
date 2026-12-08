@@ -76,7 +76,7 @@ class PlanApproval(unittest.TestCase):
 
     def check(self, **changes):
         args = dict(recorded=self.recorded(), plan=self.plan, title="T", body="B", approved_at=T1,
-                    last_edited_at=None, title_changes=[], comment_created=T0, comment_updated=T0)
+                    last_edited_at=None, title_changes=[], comment_created=T0, comment_updated=T0, comment_by_trusted=True)
         args.update(changes)
         return binding.plan_still_approved(**args)
 
@@ -108,3 +108,12 @@ class PlanApproval(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlanCommentOrigin(PlanApproval):
+    def test_a_plan_comment_from_a_stranger_does_not_count(self):
+        self.assertIn("not posted by", self.check(comment_by_trusted=False))
+
+    def test_a_plan_comment_posted_after_the_approval_does_not_count(self):
+        self.assertIn("at or after the approval", self.check(comment_created=T1, comment_updated=T1))
+        self.assertIn("at or after the approval", self.check(approved_at=None))
