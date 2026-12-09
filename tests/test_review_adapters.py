@@ -27,9 +27,10 @@ META = {"run_url": f"https://github.com/{REPO}/actions/runs/9", "started": "2026
         "head_sha": SHA}
 
 
-def pr(user="owner", state="open", draft=False, head_repo=REPO, sha=SHA, body="Closes #5", merged=False):
+def pr(user="owner", state="open", draft=False, head_repo=REPO, sha=SHA, body="Closes #5", merged=False, base="main"):
     return {"number": 7, "title": "Index surnames", "body": body, "state": state, "draft": draft, "merged": merged,
-            "user": {"login": user}, "head": {"sha": sha, "repo": {"full_name": head_repo} if head_repo else None}}
+            "user": {"login": user}, "head": {"sha": sha, "repo": {"full_name": head_repo} if head_repo else None},
+            "base": {"ref": base, "repo": {"default_branch": "main"}}}
 
 
 def changed(name="assets/js/search.js", **extra):
@@ -113,6 +114,10 @@ class Eligibility(unittest.TestCase):
 
     def test_the_repository_name_is_compared_without_case(self):
         self.assertIsNone(self.why(FakeGitHub(pr(head_repo="Owner/Hive"))))
+
+    def test_only_pull_requests_into_the_default_branch_are_reviewed(self):
+        self.assertIn("default branch", self.why(FakeGitHub(pr(base="release"))))
+        self.assertIn("default branch", self.why(FakeGitHub({**pr(), "base": {}})))
 
     def test_a_head_commit_is_required(self):
         self.assertIn("head commit", self.why(FakeGitHub(pr(sha=""))))
@@ -201,6 +206,7 @@ class Poster(unittest.TestCase):
         (path, body), = fake.statuses()
         self.assertTrue(path.endswith(f"/statuses/{SHA}"))
         self.assertEqual((body["state"], body["context"]), ("success", "apiary/review"))
+        self.assertEqual(body["target_url"], META["run_url"])
         self.assertEqual(fake.labels_touched(), [])
         self.assertEqual({m for m, _, _ in fake.writes}, {"POST"})
 
@@ -245,11 +251,34 @@ class Poster(unittest.TestCase):
         self.assertEqual(fake.statuses()[0][1]["state"], "success")
         self.assertIn("1 finding(s)", fake.reviews()[0])
 
+    def test_changes_suggested_is_never_a_green_status(self):
+        fake = FakeGitHub()
+        post(fake, result(answer(verdict="approve-with-changes", findings=[{"severity": "should-fix", "path": "assets/js/search.js", "line": 1, "text": "Handle empty."}])))
+        self.assertEqual(fake.statuses()[0][1]["state"], "pending")
+
+    def test_a_pr_that_cannot_be_read_is_recorded_not_a_crash(self):
+        fake = FakeGitHub()
+        original = fake.request
+        def flaky(method, path, body=None, allow=()):
+            if method == "GET" and path.endswith("/pulls/7"):
+                raise GitHubError("GET pulls returned 403")
+            return original(method, path, body, allow)
+        fake.request = flaky
+        code, log = post(fake, result())
+        self.assertEqual((fake.reviews(), fake.statuses()), ([], []))
+        self.assertIn("could not be read", records(fake)[0])
+
+    def test_a_blocker_on_a_renamed_files_old_name_counts(self):
+        fake = FakeGitHub(files=[changed("new.js", status="renamed", previous_filename="old.js")])
+        post(fake, result(answer(findings=[{"severity": "blocker", "path": "old.js", "line": 1, "text": "Lost a check."}])))
+        self.assertEqual(fake.statuses()[0][1]["state"], "failure")
+
     def test_a_cut_off_diff_cannot_be_approved(self):
         fake = FakeGitHub(files=[changed(patch=None)])
         post(fake, result())
         self.assertIn("**approve-with-changes**", fake.reviews()[0])
         self.assertIn("Part of the diff was not shown", fake.reviews()[0])
+        self.assertEqual(fake.statuses()[0][1]["state"], "pending")
 
     def test_a_retry_does_not_post_the_review_twice_even_on_a_later_attempt(self):
         fake = FakeGitHub()

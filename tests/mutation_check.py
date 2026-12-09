@@ -308,6 +308,11 @@ MUTANTS = [
     ('review_poster.py', 'failures recorded as passes', 'exit_state, note, failed = "error", "", False', 'exit_state, note, failed = "pass", "", False'),
     ('review_poster.py', 'the cut-off is not recomputed', '_, cut = review.diff_text(files, more)', 'cut = False'),
     ('review_poster.py', 'the board is written for pull requests', 'board=False)', 'board=True)'),
+    ('review_reader.py', 'pull requests into other branches reviewed', 'if not base.get("ref") or base["ref"] != (base.get("repo") or {}).get("default_branch"):', 'if False:'),
+    ('review.py', 'the diff text is not capped as a whole', '    if len(text) > MAX_TOTAL:', '    if False:'),
+    ('review.py', 'approve-with-changes is a green status', 'return "pending", f"Changes suggested', 'return "success", f"Changes suggested'),
+    ('review.py', 'old names of renames not accepted', 'for p in (f.get("filename"), f.get("previous_filename"))', 'for p in (f.get("filename"),)'),
+    ('review_poster.py', 'an unreadable pull request crashes the poster', '        except GitHubError as error:\n            why, pr = ', '        except ZeroDivisionError as error:\n            why, pr = '),
     ('runrecord.py', 'the no-board request ignored', '    if not board:\n        log("The board is per issue', '    if False:\n        log("The board is per issue'),
 ]
 

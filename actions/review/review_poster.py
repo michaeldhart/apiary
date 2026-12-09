@@ -67,7 +67,10 @@ def run(github, repo, number, raw_result, meta, log=print):
         log(f"::warning::{note}")
         answer = None
     if answer:
-        why, pr = review_reader.eligibility(github, repo, number, config)
+        try:
+            why, pr = review_reader.eligibility(github, repo, number, config)
+        except GitHubError as error:
+            why, pr = f"the pull request could not be read ({error})", None
         if not why and pr["head"]["sha"] != meta.get("head_sha"):
             why = "the pull request has new commits since the worker started"
         if why:
@@ -77,7 +80,7 @@ def run(github, repo, number, raw_result, meta, log=print):
             try:
                 files, more = review_reader.read_files(github, repo, number)
                 _, cut = review.diff_text(files, more)
-                decision = review.decide(answer, [f["filename"] for f in files], tiers, cut)
+                decision = review.decide(answer, review.changed_paths(files), tiers, cut)
                 comments = runrecord.read_comments(github, repo, number)
                 apply(github, repo, number, decision, meta["run_url"], meta["head_sha"], cut, comments, config, log)
                 exit_state = decision.exit

@@ -39,6 +39,9 @@ def eligibility(github, repo, number, config):
     head = pr.get("head") or {}
     if ((head.get("repo") or {}).get("full_name") or "").lower() != repo.lower():
         return "it comes from another repository", None
+    base = pr.get("base") or {}
+    if not base.get("ref") or base["ref"] != (base.get("repo") or {}).get("default_branch"):
+        return "it does not target the default branch", None
     author = (pr.get("user") or {}).get("login", "")
     if not config.is_factory_or_approver(author):
         return f"{author or 'its author'} is not an approver or the factory", None

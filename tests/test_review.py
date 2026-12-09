@@ -88,6 +88,7 @@ class Verdict(unittest.TestCase):
         self.assertIn("2 blocker", decide(answer(findings=[finding("blocker"), finding("blocker")])).status[1])
         self.assertIn("1 should-fix", decide(answer(findings=[finding("should-fix")])).status[1])
         self.assertEqual(decide().status[0], "success")
+        self.assertEqual(decide(answer(verdict="approve-with-changes")).status[0], "pending")
 
     def test_the_floor_is_the_highest_over_the_changed_files(self):
         self.assertEqual(decide(changed=["assets/js/search.js", ".github/workflows/x.yml"],
@@ -155,6 +156,22 @@ class Diff(unittest.TestCase):
         self.assertIn("=== f7.py", text)
         self.assertIn("[left out: the diff is too long]", text)
         self.assertLess(text.count("y"), review.MAX_DIFF + 1)
+
+    def test_many_small_files_cannot_push_the_tail_out_unannounced(self):
+        files = [self.file(f"dir/{'n' * 150}{i}.py", patch="z" * 500) for i in range(400)]
+        text, cut = review.diff_text(files)
+        self.assertTrue(cut)
+        self.assertLessEqual(len(text), review.MAX_TOTAL + 20)
+        prompt = review.build_prompt("T", "B", "", text, cut, [], TIERS)
+        self.assertEqual(prompt.count("[cut off]"), 1)  # only the announced cut, never a silent one
+
+    def test_a_rename_shows_its_old_name(self):
+        text, _ = review.diff_text([self.file("new.py", status="renamed", previous_filename="old.py")])
+        self.assertIn("=== new.py from old.py (renamed", text)
+
+    def test_changed_paths_include_old_names_of_renames(self):
+        self.assertEqual(review.changed_paths([self.file("new.py", previous_filename="old.py"), self.file("b.py"), {"x": 1}]),
+                         ["new.py", "old.py", "b.py"])
 
     def test_more_files_than_were_read_counts_as_cut_off(self):
         self.assertTrue(review.diff_text([self.file()], more_files=True)[1])

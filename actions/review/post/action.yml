@@ -25,7 +25,7 @@ inputs:
     required: false
     default: subscription
   github-token:
-    description: Token with issues write, statuses write and contents read.
+    description: Token with issues write, statuses write, pull requests read and contents read.
     required: false
     default: ${{ github.token }}
 runs:

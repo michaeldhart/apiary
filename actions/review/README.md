@@ -1,6 +1,6 @@
 # Apiary review
 
-A read-only Claude worker reviews a pull request and says what it found: findings by severity, what it checked, what it could not. Design, limits and risks: [PLAN.md section 10.7](../../PLAN.md). It **never approves or merges**: it posts one comment and a commit status `apiary/review` (`success` or `failure`), and a human decides (D1, D9).
+A read-only Claude worker reviews a pull request and says what it found: findings by severity, what it checked, what it could not. Design, limits and risks: [PLAN.md section 10.7](../../PLAN.md). It **never approves or merges**: it posts one comment and a commit status `apiary/review` (`success` for a plain approve, `pending` for approve-with-changes, `failure` for request-changes), and a human decides (D1, D9).
 
 Same two-job shape as [triage](../triage/) and [plan](../plan/): the `agent` job holds the Claude token and can only read; the `post` job writes the comment and status, holds no token and trusts nothing the worker said. The rules, not the worker, decide the verdict: a blocker finding means `request-changes`, a cut-off diff is never a plain `approve`.
 
@@ -21,7 +21,10 @@ concurrency:
 permissions: {}
 jobs:
   agent:
-    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -52,6 +55,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read
       statuses: write
     steps:
       - uses: michaeldhart/apiary/actions/review/post@<full-commit-sha>
@@ -61,6 +65,7 @@ jobs:
           started: ${{ needs.agent.outputs.started }}
           ended: ${{ needs.agent.outputs.ended }}
           model: ${{ needs.agent.outputs.model }}
+```
 
 Protect the workflow (risk `R3`). **Turn it off:** set the variable `APIARY_REVIEW` to `off`. Run records go on the pull request; the board is not written.
 
