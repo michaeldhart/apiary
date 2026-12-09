@@ -228,6 +228,13 @@ class Board(unittest.TestCase):
         self.assertIn("::warning::", out)
         self.assertIn("no project token", out)
 
+    def test_a_record_that_says_no_board_writes_none_and_does_not_even_read_the_config_for_it(self):
+        fake, project = FakeGitHub(), FakeGitHub()
+        lines = []
+        code = runrecord.run(fake, project, REPO, make(), log=lines.append, board=False)
+        self.assertEqual((code, project.calls, len(fake.posts)), (0, [], 1))
+        self.assertIn("per issue", "\n".join(lines))
+
     def test_no_project_in_the_config_means_no_board_calls(self):
         fake = FakeGitHub(config={"approvers": ["owner"], "automation": ["github-actions[bot]"]})
         code, out, board = run(fake)

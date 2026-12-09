@@ -133,7 +133,7 @@ def update_board(github, project_github, project, repo, number, totals, log):
     return True
 
 
-def run(github, project_github, repo, new, log=print):
+def run(github, project_github, repo, new, log=print, board=True):
     if new.hive.lower() != repo.lower():
         log(f"::error::This record is for {new.hive}, not {repo}.")
         return 2
@@ -155,6 +155,9 @@ def run(github, project_github, repo, new, log=print):
         github.request("POST", f"/repos/{repo}/issues/{number}/comments",
                        {"body": record.render(new, issue_totals)})
         log(f"Posted the run record on issue #{number}: {issue_totals.runs} run(s) so far.")
+    if not board:
+        log("The board is per issue, so it was not updated for this record.")
+        return 0
     try:
         project = load_project(github, repo)
     except GitHubError as error:

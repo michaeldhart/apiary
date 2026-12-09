@@ -13,7 +13,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACTIONS = os.path.join(HERE, "..", "actions")
-SOURCES = ("gatekeeper", "runrecord", "triage", "plan")  # copied side by side, so imports between them still work
+SOURCES = ("gatekeeper", "runrecord", "triage", "plan", "review")  # copied side by side, so imports between them still work
 
 MUTANTS = [
     # (file, what is broken, original text, broken text)
@@ -266,6 +266,54 @@ MUTANTS = [
     ('plan_poster.py', 'plan runs recorded as triage', 'station="plan")', 'station="triage")'),
     ('plan_poster.py', 'the plan digest not recorded', 'binding.plan_digest(decision.plan.to_json()))\n        github', '"")\n        github'),
     ('plan_poster.py', 'pull requests get plans', '    if "pull_request" in issue:\n        log(', '    if False:\n        log('),
+    ('review.py', 'blockers ignored', 'if any(f.severity == "blocker" for f in findings):', 'if False:'),
+    ('review.py', 'request-changes without a blocker kept', 'elif verdict == "request-changes":', 'elif False:'),
+    ('review.py', 'should-fix leaves a plain approve', 'if verdict == "approve" and any(f.severity == "should-fix" for f in findings):', 'if False:'),
+    ('review.py', 'a cut-off diff can be approved', 'if cut and verdict == "approve":', 'if False:'),
+    ('review.py', 'findings about unchanged files kept', 'findings = tuple(f for f in review.findings if not f.path or f.path in known)', 'findings = review.findings'),
+    ('review.py', 'request-changes sets a passing status', '        if self.verdict == "request-changes":\n            return "failure"', '        if False:\n            return "failure"'),
+    ('review.py', 'request-changes is not a bounce', '"request-changes": "bounce"', '"request-changes": "pass"'),
+    ('review.py', 'path floor not computed', 'proposal.floor(list(changed), tiers)', 'None'),
+    ('review.py', 'gate paths not called out', 'decision.floor in ("R2", "R3")', 'False'),
+    ('review.py', 'long patches not cut', 'if len(patch) > MAX_PATCH:', 'if False:'),
+    ('review.py', 'the diff is not capped', 'if used + len(patch) > MAX_DIFF:', 'if False:'),
+    ('review.py', 'missing patches not counted as cut off', 'cut = cut or f.get("changes", 0) > 0', 'cut = cut'),
+    ('review.py', 'fake data markers kept', 'text = (text or "").replace(DATA_START, "[removed]").replace(DATA_END, "[removed]")', 'text = text or ""'),
+    ('review.py', 'review text not neutralized', '    return proposal._md(text)', '    return text'),
+    ('review.py', 'bad line numbers accepted', 'not 1 <= line <= LIMITS["line"]', 'False'),
+    ('review.py', 'a true line number accepted', 'isinstance(line, bool) or ', ''),
+    ('review.py', 'unknown severities accepted', 'if raw["severity"] not in SEVERITIES:', 'if False:'),
+    ('review.py', 'unknown fields accepted', '    if unknown or missing:', '    if False:'),
+    ('review.py', 'the marker does not name the commit', 'f"<!-- apiary-review run={run_url} head={head_sha} -->" if run_url', 'f"<!-- apiary-review run={run_url} -->" if run_url'),
+    ('review_reader.py', 'draft pull requests reviewed', 'if pr.get("draft"):', 'if False:'),
+    ('review_reader.py', 'fork pull requests reviewed', 'if ((head.get("repo") or {}).get("full_name") or "").lower() != repo.lower():', 'if False:'),
+    ('review_reader.py', 'strangers\' pull requests reviewed', 'if not config.is_factory_or_approver(author):', 'if False:'),
+    ('review_reader.py', 'closed pull requests reviewed', 'if pr.get("state") != "open" or pr.get("merged"):', 'if False:'),
+    ('review_reader.py', 'only the first page of files read', 'if len(batch) < 100:', 'if True:'),
+    ('review_reader.py', 'strangers\' plans shown to the reviewer', 'config.is_factory_or_approver(a) and b.startswith("<!-- apiary-plan run=")', 'b.startswith("<!-- apiary-plan run=")'),
+    ('review_reader.py', 'review off switch ignored', 'if switch.strip().lower() == "off":', 'if False:'),
+    ('review_reader.py', 'review prompt not written', 'f.write(prompt)', 'pass'),
+    ('review_poster.py', 'reviews posted for moved pull requests', 'if not why and pr["head"]["sha"] != meta.get("head_sha"):', 'if False:'),
+    ('review_poster.py', 'pull request state not rechecked', '        if why:\n            note = f"Review discarded', '        if False:\n            note = f"Review discarded'),
+    ('review_poster.py', 'reviews posted twice on a retry', '    if already_posted(comments, config, url, head_sha):', '    if False:'),
+    ('review_poster.py', 'a retry on attempt 2 posts the review again', "url.split('/attempts/')[0]", 'url'),
+    ('review_poster.py', 'run 9 matches run 95', 'body[len(marker):].startswith((" head=", "/attempts/"))', 'True'),
+    ('review_poster.py', 'strangers can block a review', 'config.is_factory_or_approver(author) and same_run(body)', 'same_run(body)'),
+    ('review_poster.py', 'another commit\'s review blocks this one', 'and f" head={head_sha} -->" in body.split("\\n", 1)[0]', 'and True'),
+    ('review_poster.py', 'the status has the wrong name', '"context": review.STATUS_CONTEXT', '"context": "x"'),
+    ('review_poster.py', 'the status goes on another commit', 'f"/repos/{repo}/statuses/{head_sha}"', 'f"/repos/{repo}/statuses/{\'0\' * 40}"'),
+    ('review_poster.py', 'review runs recorded as triage', 'station="review")', 'station="triage")'),
+    ('review_poster.py', 'partial failures not recorded', '            except GitHubError as error:\n                failed = True', '            except ZeroDivisionError as error:\n                failed = True'),
+    ('review_poster.py', 'partial failures exit cleanly', 'return 2 if failed else code', 'return code'),
+    ('review_poster.py', 'failures recorded as passes', 'exit_state, note, failed = "error", "", False', 'exit_state, note, failed = "pass", "", False'),
+    ('review_poster.py', 'the cut-off is not recomputed', '_, cut = review.diff_text(files, more)', 'cut = False'),
+    ('review_poster.py', 'the board is written for pull requests', 'board=False)', 'board=True)'),
+    ('review_reader.py', 'pull requests into other branches reviewed', 'if not base.get("ref") or base["ref"] != (base.get("repo") or {}).get("default_branch"):', 'if False:'),
+    ('review.py', 'the diff text is not capped as a whole', '    if len(text) > MAX_TOTAL:', '    if False:'),
+    ('review.py', 'approve-with-changes is a green status', 'return "pending", f"Changes suggested', 'return "success", f"Changes suggested'),
+    ('review.py', 'old names of renames not accepted', 'for p in (f.get("filename"), f.get("previous_filename"))', 'for p in (f.get("filename"),)'),
+    ('review_poster.py', 'an unreadable pull request crashes the poster', '        except GitHubError as error:\n            why, pr = ', '        except ZeroDivisionError as error:\n            why, pr = '),
+    ('runrecord.py', 'the no-board request ignored', '    if not board:\n        log("The board is per issue', '    if False:\n        log("The board is per issue'),
 ]
 
 
@@ -273,6 +321,7 @@ def run_tests(work):
     env = dict(os.environ, GATEKEEPER_DIR=os.path.join(work, "actions", "gatekeeper"),
                RUNRECORD_DIR=os.path.join(work, "actions", "runrecord"),
                TRIAGE_DIR=os.path.join(work, "actions", "triage"), PLAN_DIR=os.path.join(work, "actions", "plan"),
+               REVIEW_DIR=os.path.join(work, "actions", "review"),
                PYTHONDONTWRITEBYTECODE="1")
     done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE],
                           capture_output=True, text=True, env=env, timeout=120)

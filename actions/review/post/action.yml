@@ -1,0 +1,45 @@
+name: Apiary review poster
+description: Validates the reviewing worker's answer, then posts the review, a commit status and the run record. Writes to the pull request and holds no Claude credential (PLAN.md section 10.7).
+inputs:
+  result:
+    description: The agent job's `result` output.
+    required: true
+  head-sha:
+    description: The agent job's `head-sha` output.
+    required: false
+    default: ""
+  started:
+    description: The agent job's `started` output.
+    required: false
+    default: ""
+  ended:
+    description: The agent job's `ended` output.
+    required: false
+    default: ""
+  model:
+    description: The model the worker was asked to use (for the run record).
+    required: false
+    default: ""
+  billing:
+    description: '"subscription" or "api".'
+    required: false
+    default: subscription
+  github-token:
+    description: Token with issues write, statuses write, pull requests read and contents read.
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Post the review
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_RESULT: ${{ inputs.result }}
+        APIARY_HEAD_SHA: ${{ inputs.head-sha }}
+        APIARY_STARTED: ${{ inputs.started }}
+        APIARY_ENDED: ${{ inputs.ended }}
+        APIARY_MODEL: ${{ inputs.model }}
+        APIARY_BILLING: ${{ inputs.billing }}
+        APIARY_FACTORY_VERSION: ${{ github.action_ref }}
+      run: python3 "$GITHUB_ACTION_PATH/../review_poster.py"
