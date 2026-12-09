@@ -39,6 +39,18 @@ class Validate(unittest.TestCase):
         self.assertEqual((p.verdict, p.tier, p.budget_turns), ("planned", "R1", 20))
         self.assertEqual(p.files, (("assets/js/search.js", "index surnames"),))
 
+    def test_a_long_step_within_the_stated_limit_is_accepted_and_a_longer_one_is_not(self):
+        step = ("word " * 100).strip()  # 499 characters
+        p = make(approach=[step], tests_first=[step], acceptance=[step], files=[{"path": "assets/js/search.js", "change": step}])
+        self.assertEqual(p.approach, (step,))
+        self.assertEqual(p.files[0][1], step)
+        for field in ("approach", "tests_first", "acceptance", "risks", "questions"):
+            self.rejects(**{field: ["word " * 101]})
+        self.rejects(files=[{"path": "assets/js/search.js", "change": "word " * 101}])
+
+    def test_the_prompt_states_the_limit_the_rules_enforce(self):
+        self.assertIn(f"every other text item at most {plan.LIMITS['item']}", plan.build_prompt("t", "b", "", [], TIERS))
+
     def test_bad_values_are_rejected(self):
         self.rejects(verdict="done")
         self.rejects(verdict="done", questions=["Q?"])
@@ -209,7 +221,7 @@ class Prompt(unittest.TestCase):
 
     def test_the_prompt_states_every_limit_and_what_a_plan_needs(self):
         text = plan.build_prompt("t", "b", "", [], TIERS)
-        for number in (300, 400, 240, 10, 20, 6, 5, 200):
+        for number in (300, 400, 500, 10, 20, 6, 5, 200):
             self.assertIn(str(number), text)
         self.assertIn("thrown away", text)
         self.assertIn("tests_first", text)

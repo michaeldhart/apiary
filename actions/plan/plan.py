@@ -23,7 +23,7 @@ EXIT_FOR = {"planned": "pass", "needs-spec": "bounce", "needs-info": "bounce"}
 COMMENT_MARKER = "<!-- apiary-plan -->"
 DATA_OPEN, DATA_CLOSE = "<!-- apiary-plan-data ", " -->"
 
-LIMITS = {"summary": 300, "item": 240, "rollback": 400, "steps": 10, "files": 20, "tests": 10, "acceptance": 10,
+LIMITS = {"summary": 300, "item": 500, "rollback": 400, "steps": 10, "files": 20, "tests": 10, "acceptance": 10,
           "risks": 6, "questions": 5, "turns": 200}
 _FIELDS = {"verdict", "tier", "summary", "approach", "files", "tests_first", "acceptance", "rollback", "risks",
            "questions", "budget_turns"}
@@ -104,7 +104,7 @@ class Plan:
 
 
 def _items(raw, name, count) -> Tuple[str, ...]:
-    return tuple(proposal._list(raw, name, count, proposal.LIMITS["item"]))
+    return tuple(proposal._list(raw, name, count, LIMITS["item"]))
 
 
 def validate(raw: dict) -> Plan:
@@ -126,7 +126,7 @@ def validate(raw: dict) -> Plan:
     for entry in files:
         if not isinstance(entry, dict) or set(entry) != {"path", "change"}:
             raise ProposalError('each "files" entry must be {"path": ..., "change": ...}')
-        pairs.append((proposal._path(entry["path"]), proposal._text(entry["change"], "files", proposal.LIMITS["item"])))
+        pairs.append((proposal._path(entry["path"]), proposal._text(entry["change"], "files", LIMITS["item"])))
     questions = _items(raw["questions"], "questions", LIMITS["questions"])
     plan = Plan(
         verdict=raw["verdict"], tier=raw["tier"], summary=proposal._text(raw["summary"], "summary", LIMITS["summary"]),

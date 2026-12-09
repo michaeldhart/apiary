@@ -110,6 +110,11 @@ class Validate(unittest.TestCase):
         self.rejects(notes=["token sk-ant-oat01-abc"])
         self.rejects(summary="line\x00break")
 
+    def test_an_acceptance_item_as_long_as_a_plan_item_may_be_is_accepted(self):
+        long_item = ("word " * 100).strip()
+        self.assertEqual(build.validate(answer(acceptance=[{"item": long_item, "evidence": "ok"}])).acceptance[0][0], long_item)
+        self.rejects(acceptance=[{"item": "word " * 101, "evidence": "ok"}])
+
     def test_unknown_and_missing_fields_are_rejected(self):
         with self.assertRaises(build.BuildError):
             build.validate({**answer(), "extra": 1})
