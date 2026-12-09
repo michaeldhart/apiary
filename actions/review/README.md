@@ -55,7 +55,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: read
+      pull-requests: write   # commenting on a pull request needs this
       statuses: write
     steps:
       - uses: michaeldhart/apiary/actions/review/post@<full-commit-sha>
