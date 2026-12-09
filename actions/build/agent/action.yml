@@ -1,0 +1,111 @@
+name: Apiary build agent (reader)
+description: Runs a Claude worker that edits a checkout of the default branch and outputs what it changed as one patch. Holds the Claude credential and no write token (PLAN.md section 10.8).
+inputs:
+  claude-token:
+    description: Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN).
+    required: true
+  github-token:
+    description: Token with issues read and contents read.
+    required: false
+    default: ${{ github.token }}
+  model:
+    description: Model for the worker.
+    required: false
+    default: claude-sonnet-5-5
+  claude-version:
+    description: Exact version of the @anthropic-ai/claude-code package.
+    required: false
+    default: "2.1.337"
+  commands:
+    description: >-
+      The only Bash commands the worker may run, one Claude Code permission rule per line, for example
+      `Bash(npm test)`. Empty means the worker has no Bash at all and cannot run tests.
+    required: false
+    default: ""
+  switch:
+    description: Set to "off" to disable (usually the APIARY_BUILD variable).
+    required: false
+    default: ""
+outputs:
+  run:
+    description: "true if the agent ran."
+    value: ${{ steps.prepare.outputs.run }}
+  result:
+    description: The agent's JSON result (untrusted).
+    value: ${{ steps.finish.outputs.result }}
+  patch:
+    description: What the agent changed, as one compressed patch (untrusted data).
+    value: ${{ steps.finish.outputs.patch }}
+  patch-bytes:
+    description: Size of the patch before compression; -1 if it could not be collected.
+    value: ${{ steps.finish.outputs.patch_bytes }}
+  started:
+    description: When the run started.
+    value: ${{ steps.prepare.outputs.started }}
+  issue-sha:
+    description: Fingerprint of the issue text the worker read.
+    value: ${{ steps.prepare.outputs.issue_sha }}
+  base-sha:
+    description: The commit the worker started from.
+    value: ${{ steps.prepare.outputs.base_sha }}
+  model:
+    description: The model the worker was asked to use.
+    value: ${{ inputs.model }}
+  ended:
+    description: When the run ended.
+    value: ${{ steps.finish.outputs.ended }}
+runs:
+  using: composite
+  steps:
+    - name: Check the approval and write the prompt
+      id: prepare
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_BUILD: ${{ inputs.switch }}
+        APIARY_COMMANDS: ${{ inputs.commands }}
+        APIARY_PROMPT_FILE: ${{ runner.temp }}/apiary-build-prompt.txt
+      run: python3 "$GITHUB_ACTION_PATH/../build_reader.py" prepare
+
+    - name: Ask the worker (it edits files; it cannot push or reach the web)
+      if: steps.prepare.outputs.run == 'true'
+      shell: bash
+      env:
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-token }}
+        APIARY_MODEL: ${{ inputs.model }}
+        APIARY_VERSION: ${{ inputs.claude-version }}
+        APIARY_MAX_TURNS: ${{ steps.prepare.outputs.max_turns }}
+        APIARY_COMMANDS: ${{ inputs.commands }}
+        APIARY_PROMPT_FILE: ${{ runner.temp }}/apiary-build-prompt.txt
+        APIARY_CLAUDE_OUT: ${{ runner.temp }}/apiary-build-result.json
+      run: |
+        set +e   # the runner starts bash with -e; a failed worker must still reach the next step
+        set -u
+        if ! npm install --global --silent "@anthropic-ai/claude-code@${APIARY_VERSION}"; then
+          echo "::error::Could not install the Claude CLI. The run will be recorded as an error."
+          exit 0
+        fi
+        TOOLS="Read,Grep,Glob,Edit,Write"
+        ALLOWED="Read,Grep,Glob,Edit,Write"
+        if [ -n "$(printf '%s' "$APIARY_COMMANDS" | tr -d '[:space:]')" ]; then
+          TOOLS="$TOOLS,Bash"
+          while IFS= read -r rule; do
+            [ -n "$rule" ] && ALLOWED="$ALLOWED,$rule"
+          done <<< "$APIARY_COMMANDS"
+        fi
+        # Only these tools exist, MCP and web tools are removed, and nothing may ask for permission.
+        cat "$APIARY_PROMPT_FILE" | timeout 25m claude -p "Make the approved change described on stdin. Answer with the JSON object only." \
+          --model "$APIARY_MODEL" --output-format json --max-turns "$APIARY_MAX_TURNS" \
+          --tools "$TOOLS" --allowedTools "$ALLOWED" --disallowedTools "mcp__*,WebFetch,WebSearch" --permission-prompts none \
+          --no-session-persistence > "$APIARY_CLAUDE_OUT" 2> "$RUNNER_TEMP/apiary-build-stderr.txt"
+        echo "The worker exited with status $?."
+        head -c 1000 "$RUNNER_TEMP/apiary-build-stderr.txt" || true
+
+    - name: Collect the answer and the patch
+      id: finish
+      if: steps.prepare.outputs.run == 'true'
+      shell: bash
+      env:
+        APIARY_CLAUDE_OUT: ${{ runner.temp }}/apiary-build-result.json
+        APIARY_STARTED: ${{ steps.prepare.outputs.started }}
+      run: python3 "$GITHUB_ACTION_PATH/../build_reader.py" finish
