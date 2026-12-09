@@ -1,0 +1,69 @@
+name: Apiary build poster
+description: Checks the build worker's patch against the approved plan, then pushes it as a draft pull request. Writes to the repository and holds no Claude credential (PLAN.md section 10.8).
+inputs:
+  result:
+    description: The agent job's `result` output.
+    required: true
+  patch:
+    description: The agent job's `patch` output.
+    required: false
+    default: ""
+  patch-bytes:
+    description: The agent job's `patch-bytes` output.
+    required: false
+    default: "0"
+  base-sha:
+    description: The agent job's `base-sha` output. The checkout must be at this commit.
+    required: true
+  issue-sha:
+    description: The agent job's `issue-sha` output.
+    required: false
+    default: ""
+  started:
+    description: The agent job's `started` output.
+    required: false
+    default: ""
+  ended:
+    description: The agent job's `ended` output.
+    required: false
+    default: ""
+  model:
+    description: The model the worker was asked to use (for the run record).
+    required: false
+    default: ""
+  billing:
+    description: '"subscription" or "api".'
+    required: false
+    default: subscription
+  ci-workflow:
+    description: File name of the hive's CI workflow, which must accept workflow_dispatch.
+    required: false
+    default: ci.yml
+  github-token:
+    description: Token with contents, pull-requests, issues and actions write.
+    required: false
+    default: ${{ github.token }}
+  project-token:
+    description: Optional token that can write the project board.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check the patch and open the pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_RESULT: ${{ inputs.result }}
+        APIARY_PATCH: ${{ inputs.patch }}
+        APIARY_PATCH_BYTES: ${{ inputs.patch-bytes }}
+        APIARY_BASE_SHA: ${{ inputs.base-sha }}
+        APIARY_ISSUE_SHA: ${{ inputs.issue-sha }}
+        APIARY_STARTED: ${{ inputs.started }}
+        APIARY_ENDED: ${{ inputs.ended }}
+        APIARY_MODEL: ${{ inputs.model }}
+        APIARY_BILLING: ${{ inputs.billing }}
+        APIARY_CI_WORKFLOW: ${{ inputs.ci-workflow }}
+        APIARY_PROJECT_TOKEN: ${{ inputs.project-token }}
+        APIARY_FACTORY_VERSION: ${{ github.action_ref }}
+      run: python3 "$GITHUB_ACTION_PATH/../build_poster.py"

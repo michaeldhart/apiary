@@ -4,6 +4,7 @@
 "The tests pass" says little about a gate; "every breakage turns a test red" says much more.
 A pattern that no longer matches the code is an error, so this list cannot silently rot.
 """
+import concurrent.futures
 import os
 import re
 import shutil
@@ -13,7 +14,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACTIONS = os.path.join(HERE, "..", "actions")
-SOURCES = ("gatekeeper", "runrecord", "triage", "plan", "review")  # copied side by side, so imports between them still work
+SOURCES = ("gatekeeper", "runrecord", "triage", "plan", "review", "build")  # copied side by side, so imports between them still work
 
 MUTANTS = [
     # (file, what is broken, original text, broken text)
@@ -313,6 +314,77 @@ MUTANTS = [
     ('review.py', 'approve-with-changes is a green status', 'return "pending", f"Changes suggested', 'return "success", f"Changes suggested'),
     ('review.py', 'old names of renames not accepted', 'for p in (f.get("filename"), f.get("previous_filename"))', 'for p in (f.get("filename"),)'),
     ('review_poster.py', 'an unreadable pull request crashes the poster', '        except GitHubError as error:\n            why, pr = ', '        except ZeroDivisionError as error:\n            why, pr = '),
+    ('build.py', 'the plan\'s turns are ignored', 'return max(MIN_TURNS, min(MAX_TURNS, 2 * budget))', 'return MIN_TURNS'),
+    ('build.py', 'the turn limit is not capped', 'min(MAX_TURNS, 2 * budget)', '2 * budget'),
+    ('build.py', 'fake data markers kept', 'text = (text or "").replace(DATA_START, "[removed]").replace(DATA_END, "[removed]")', 'text = text or ""'),
+    ('build.py', 'unknown fields accepted', '    if unknown or missing:', '    if False:'),
+    ('build.py', 'unknown outcomes accepted', 'if raw["outcome"] not in OUTCOMES:', 'if False:'),
+    ('build.py', 'a patch can inflate past the limit', 'if len(patch) > MAX_PATCH or inflater.unconsumed_tail:', 'if False:'),
+    ('build.py', 'renames accepted', 'if block["rename"] or block["copy"]:', 'if False:'),
+    ('build.py', 'binary files accepted', 'if block["binary"]:', 'if False:'),
+    ('build.py', 'odd path forms accepted', 'if raw.startswith(\'"\') or not raw.startswith(("a/", "b/")):', 'if False:'),
+    ('build.py', 'odd diff headers accepted', 'if odd or rest[half] != " " or not rest.startswith("a/") or rest[half + 1:half + 3] != "b/" or rest[2:half] != rest[half + 3:]:', 'if False:'),
+    ('build.py', 'a hunk cut short before the next file accepted', '            if in_hunk != (0, 0):\n                raise BuildError("the patch has a hunk that ends before it says")', '            if False:\n                raise BuildError("the patch has a hunk that ends before it says")'),
+    ('build.py', 'a hunk cut short at the end accepted', '    if in_hunk != (0, 0):\n        raise BuildError("the patch has a hunk that ends before it says")\n    close()', '    close()'),
+    ('build.py', 'symlinks and submodules accepted', 'if mode is not None and mode not in OK_MODES:', 'if False:'),
+    ('build.py', 'gate path prefixes not protected', 'low.startswith(PROTECTED_PREFIXES)', 'False'),
+    ('build.py', 'nested .git folders not protected', 'any(part == ".git" for part in low.split("/"))', 'False'),
+    ('build.py', 'CLAUDE.md and git attributes not protected', 'low.rsplit("/", 1)[-1] in PROTECTED_NAMES', 'False'),
+    ('build.py', 'R3 paths may be built', 'elif proposal.floor([path], tiers) == "R3":', 'elif False:'),
+    ('build.py', 'files outside the plan accepted', 'elif path not in allowed:', 'elif False:'),
+    ('build.py', 'any number of files accepted', 'if len(paths) > LIMITS["files"]:', 'if False:'),
+    ('build.py', 'a higher tier than approved accepted', 'if floor and plan_tier in proposal.TIERS and floor > plan_tier:', 'if False:'),
+    ('build.py', 'an empty change accepted', 'problems.append("nothing changed")', 'pass'),
+    ('build.py', 'removed lines count as added secrets', 'line.startswith("+") and _SECRETS.search(line)', '_SECRETS.search(line)'),
+    ('build.py', 'renames in gits own list accepted', 'if status not in ("A", "M", "D", "T"):', 'if False:'),
+    ('build.py', 'trailing junk in gits own list accepted', 'if i < len(fields) and any(fields[i:]):', 'if False:'),
+    ('build.py', 'the pull request does not close the issue', 'f"Closes #{number}"]', '""]'),
+    ('build.py', 'worker text in the pull request not neutralized', '    md = proposal._md\n    lines = [marker(run_url), f"**Apiary build** (a worker\'s change', '    md = lambda text: text\n    lines = [marker(run_url), f"**Apiary build** (a worker\'s change'),
+    ('build.py', 'worker text in the blocked note not neutralized', '    md = proposal._md\n    lines = [marker(run_url), "**Apiary build stopped:**', '    md = lambda text: text\n    lines = [marker(run_url), "**Apiary build stopped:**'),
+    ('build.py', 'a passing answer is quoted as the reason for stopping', 'if answer and answer.outcome == "blocked":', 'if answer:'),
+    ('build.py', 'run 9 matches run 95', 'body[len(start):].startswith((" -->", "/attempts/"))', 'True'),
+    ('build.py', 'a retry on attempt 2 is a different run', 'marker(run_url.split("/attempts/")[0])', 'marker(run_url)'),
+    ('build.py', 'branch names take any text', 'f"apiary/issue-{int(number)}-run-{int(run_id)}"', 'f"apiary/issue-{number}-run-{run_id}"'),
+    ('build.py', 'titles are not bounded', 'return title if len(title) <= 120 else title[:117] + "..."', 'return title'),
+    ('build_reader.py', 'a second build starts while a pull request is open', '    if not resume and any(p.closed is None for p in prs):', '    if False:'),
+    ('build_reader.py', 'any state may be built', 'if result.state not in wanted or not states or not set(states) <= {rules.PREFIX + s for s in wanted}:', 'if False:'),
+    ('build_reader.py', 'several plans are built from', 'if len(found) > 1:', 'if False:'),
+    ('build_reader.py', 'strangers\' plan comments are used', ' or not config.is_factory_or_approver(author):', ':'),
+    ('build_reader.py', 'bounces count as plans', 'recorded["plan"].get("verdict") != "planned"', 'False'),
+    ('build_reader.py', 'edited plan comments are not noticed', 'comment.get("updated_at") or "",', 'comment.get("created_at") or "",'),
+    ('build_reader.py', 'a dirty checkout is built on', 'if git("status", "--porcelain", cwd=cwd).stdout.strip():', 'if False:'),
+    ('build_reader.py', 'renames can hide a path', '"--no-renames", ', ''),
+    ('build_reader.py', 'new files left out of the patch', 'git("add", "--all", cwd=cwd)', 'pass'),
+    ('build_reader.py', 'oversized patches handed over', 'if size > build.MAX_PATCH or len(build.pack(patch)) > build.MAX_PACKED:', 'if False:'),
+    ('build_reader.py', 'the turn limit ignores the plan', 'turns = build.turns_for(details["plan"].budget_turns)', 'turns = 5'),
+    ('build_reader.py', 'only the first page of comments read', 'if len(batch) < 100:', 'if True:'),
+    ('build_reader.py', 'build off switch ignored', 'if switch.strip().lower() == "off":', 'if False:'),
+    ('build_reader.py', 'build prompt not written', 'f.write(prompt)', 'pass'),
+    ('build_poster.py', 'builds posted from another commit', 'if head != meta.get("base_sha"):', 'if False:'),
+    ('build_poster.py', 'builds posted after the issue text changed', 'binding.issue_digest(details["title"], details["body"]) != meta.get("issue_sha")', 'False'),
+    ('build_poster.py', 'a retry pushes again', 'return bool(git("ls-remote", "--heads", "origin", branch, cwd=cwd).strip())', 'return False'),
+    ('build_poster.py', 'a retry opens a second pull request', '    if found:', '    if False:'),
+    ('build_poster.py', 'hooks in the checkout run', '"-c", "core.hooksPath=/dev/null", ', ''),
+    ('build_poster.py', 'what git applied is not checked', 'return (build.check_changes(actual, [p for p, _ in details["plan"].files], tiers, details["tier"]),', 'return ([],'),
+    ('build_poster.py', 'credentials in the patch accepted', 'if build.added_secrets(text):', 'if False:'),
+    ('build_poster.py', 'the patch is not checked against the plan', 'problems = build.check_changes(changes, [p for p, _ in details["plan"].files], tiers, details["tier"])', 'problems = []'),
+    ('build_poster.py', 'blocked issues keep the approval', 'swap(github, base, "apiary:blocked", "apiary:plan-approved")', 'pass'),
+    ('build_poster.py', 'the explanation is posted again on a retry', 'if any(config.is_factory_or_approver(a) and build.same_run(b, url) for a, b in comments):', 'if False:'),
+    ('build_poster.py', 'strangers can silence the explanation', 'config.is_factory_or_approver(a) and build.same_run(b, url)', 'build.same_run(b, url)'),
+    ('build_poster.py', 'the building label is never applied', 'swap(github, base, "apiary:building", "apiary:plan-approved")', 'pass'),
+    ('build_poster.py', 'builds recorded as triage', 'station="build")', 'station="triage")'),
+    ('build_poster.py', 'partial failures exit cleanly', 'return 2 if failed else code', 'return code'),
+    ('build_poster.py', 'partial failures not recorded', 'except (GitHubError, GitFailed) as error:\n                failed = True', 'except ZeroDivisionError as error:\n                failed = True'),
+    ('build_poster.py', 'CI is dispatched on the default branch', '{"ref": branch}', '{"ref": "main"}'),
+    ('build_poster.py', 'a CI that did not start is not said', '    if not started:', '    if False:'),
+    ('build.py', 'a second file header pair accepted', 'if block["seen_" + side]:', 'if False:'),
+    ('build_reader.py', 'what the worker left in .git is run', '    sanitize_git(cwd)\n    git("add", "--all", cwd=cwd)', '    git("add", "--all", cwd=cwd)'),
+    ('build_reader.py', 'a retry cannot see its own pull request', '    if not resume and any(p.closed is None for p in prs):', '    if any(p.closed is None for p in prs):'),
+    ('build_reader.py', 'half-moved labels cannot be resumed', 'wanted = ("plan-approved", "building") if resume else ("plan-approved",)', 'wanted = ("plan-approved",)'),
+    ('build_reader.py', 'any label set resumes', 'or not set(states) <= {rules.PREFIX + s for s in wanted}:', ':'),
+    ('build_poster.py', 'retries are never recognised', 'eligibility(github, repo, number, config, resume=resume)', 'eligibility(github, repo, number, config)'),
+    ('build_poster.py', 'pull requests are not drafts', '"draft": True', '"draft": False'),
+    ('build_poster.py', 'commits are not the factory\'s', '"41898282+github-actions[bot]@users.noreply.github.com"', '"someone@example.com"'),
     ('runrecord.py', 'the no-board request ignored', '    if not board:\n        log("The board is per issue', '    if False:\n        log("The board is per issue'),
 ]
 
@@ -321,12 +393,37 @@ def run_tests(work):
     env = dict(os.environ, GATEKEEPER_DIR=os.path.join(work, "actions", "gatekeeper"),
                RUNRECORD_DIR=os.path.join(work, "actions", "runrecord"),
                TRIAGE_DIR=os.path.join(work, "actions", "triage"), PLAN_DIR=os.path.join(work, "actions", "plan"),
-               REVIEW_DIR=os.path.join(work, "actions", "review"),
+               REVIEW_DIR=os.path.join(work, "actions", "review"), BUILD_DIR=os.path.join(work, "actions", "build"),
                PYTHONDONTWRITEBYTECODE="1")
     done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE],
                           capture_output=True, text=True, env=env, timeout=120)
     ran = re.search(r"^Ran (\d+) tests", done.stderr, re.M)
     return done.returncode, int(ran.group(1)) if ran else 0
+
+
+def check(mutant, expected):
+    """(what, "caught" | "MISSED" | "STALE <why>") for one breakage, run in a private copy of the code."""
+    name, what, original, broken = mutant
+    with tempfile.TemporaryDirectory() as work:
+        for source in SOURCES:
+            shutil.copytree(os.path.join(ACTIONS, source), os.path.join(work, "actions", source))
+        path = next(os.path.join(work, "actions", d, name) for d in SOURCES
+                    if os.path.exists(os.path.join(work, "actions", d, name)))
+        with open(path) as f:
+            text = f.read()
+        if text.count(original) != 1:
+            return what, f"STALE {what}: pattern found {text.count(original)} times in {name}"
+        mutated = text.replace(original, broken)
+        try:
+            compile(mutated, name, "exec")
+        except SyntaxError:
+            return what, f"STALE {what}: the broken code does not compile"
+        with open(path, "w") as f:
+            f.write(mutated)
+        code, ran = run_tests(work)
+        if ran != expected:
+            return what, f"STALE {what}: only {ran} of {expected} tests ran, so it proves nothing"
+        return what, "caught" if code != 0 else "MISSED"
 
 
 def main():
@@ -337,32 +434,14 @@ def main():
         print("The tests do not pass on the unbroken code.")
         return 1
     missed, stale = [], []
-    for name, what, original, broken in MUTANTS:
-        with tempfile.TemporaryDirectory() as work:
-            for source in SOURCES:
-                shutil.copytree(os.path.join(ACTIONS, source), os.path.join(work, "actions", source))
-            path = next(os.path.join(work, "actions", d, name) for d in SOURCES
-                        if os.path.exists(os.path.join(work, "actions", d, name)))
-            with open(path) as f:
-                text = f.read()
-            if text.count(original) != 1:
-                stale.append(f"{what}: pattern found {text.count(original)} times in {name}")
+    # Each breakage runs in its own copy of the code, so they can run side by side.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
+        for what, outcome in pool.map(lambda m: check(m, expected), MUTANTS):
+            if outcome.startswith("STALE"):
+                stale.append(outcome[len("STALE "):])
                 continue
-            mutated = text.replace(original, broken)
-            try:
-                compile(mutated, name, "exec")
-            except SyntaxError:
-                stale.append(f"{what}: the broken code does not compile")
-                continue
-            with open(path, "w") as f:
-                f.write(mutated)
-            code, ran = run_tests(work)
-            if ran != expected:
-                stale.append(f"{what}: only {ran} of {expected} tests ran, so it proves nothing")
-                continue
-            caught = code != 0
-            print(f"{'caught' if caught else 'MISSED'}  {what}")
-            if not caught:
+            print(f"{outcome}  {what}")
+            if outcome == "MISSED":
                 missed.append(what)
     for problem in stale:
         print(f"STALE   {problem}")

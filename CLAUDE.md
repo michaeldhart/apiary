@@ -25,6 +25,7 @@ Apiary is an internal **software factory**: a pipeline of narrow agents and auto
 - [actions/triage/](actions/triage/): the triage worker. `proposal.py` is the pure rules; `reader.py` runs the read-only agent job and `poster.py` validates and posts, as a separate job without the credential.
 - [actions/plan/](actions/plan/): the plan worker, same two-job shape as triage. `binding.py` (an approval counts only while the text is unchanged) and `plan.py` are pure; `plan_reader.py` and `plan_poster.py` are the jobs.
 - [actions/review/](actions/review/): the reviewer worker, same two-job shape. `review.py` is pure (the rules decide the verdict, not the worker); `review_reader.py` reads the diff through the API (the pull request is never checked out, D26) and `review_poster.py` posts a comment and the `apiary/review` status.
+- [actions/build/](actions/build/): the build worker, same two-job shape but the only one that writes code. `build.py` is pure (what its patch may touch is decided by rules against the approved plan, not by the worker); `build_reader.py` checks the approval still holds (`binding.plan_still_approved`) and turns the worker's edits into a patch; `build_poster.py`, the only job with a write token, checks and applies it and opens a draft pull request (D27).
 - [tests/](tests/): unit tests, real label histories as fixtures, and the mutation check.
 
 ## Working conventions
