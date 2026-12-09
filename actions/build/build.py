@@ -120,7 +120,7 @@ def validate(raw: dict) -> Answer:
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {"item", "evidence"}:
             raise BuildError('each "acceptance" entry must be {"item": ..., "evidence": ...}')
-        pairs.append((proposal._text(entry["item"], "acceptance", proposal.LIMITS["item"]),
+        pairs.append((proposal._text(entry["item"], "acceptance", planning.LIMITS["item"]),  # echoes a plan item, so the same limit
                       proposal._text(entry["evidence"], "acceptance", proposal.LIMITS["item"])))
     return Answer(outcome=raw["outcome"], summary=proposal._text(raw["summary"], "summary", LIMITS["summary"]),
                   notes=tuple(proposal._list(raw["notes"], "notes", LIMITS["notes"], LIMITS["item"])),
