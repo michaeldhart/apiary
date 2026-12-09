@@ -35,6 +35,7 @@ Status: **draft 0.1** (2026-11-10)
 | D23 | The gatekeeper enforces from day one, with an off switch | It removes invalid state labels and says why (§10.3). |
 | D24 | Agents run in a read-only job with the Claude CLI; a separate job validates and posts | The credential and write access never share a job; the agent never touches GitHub (§10.5). |
 | D25 | An approval counts only while the text it covered is unchanged | Rules in `actions/plan/binding.py`: fail closed on any edit at or after the approval (§10.6). |
+| D26 | The reviewer runs from the default branch on `pull_request_target`, never checks out the pull request, and reads its diff through the API | A pull request cannot change the workflow, the hooks or `CLAUDE.md` the credentialed job loads. Only pull requests from the same repository by an approver or the factory are reviewed. The review is a comment and a commit status, never an approval (§10.7). |
 
 **Pending decisions:** none blocking. Post-MVP candidates: API-key credential, GitHub Pro for hive-repo rulesets, separate agent sandbox (§3).
 
@@ -597,7 +598,7 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 | 2 | Run record (turns, tokens, time, cost) and board updates (§10.4) | No | So cost is measured from the first agent run |
 | 3 | Triage agent: read-only, posts a proposal (§10.5) | Yes | First Claude run, lowest risk (needs the credential, D17) |
 | 4 | Plan agent (§10.6) | Yes | Also read-only |
-| 5 | Reviewer agent | Yes | Read-only, and the most valuable step in the hand runs |
+| 5 | Reviewer agent (§10.7) | Yes | Read-only, and the most valuable step in the hand runs |
 | 6 | Build agent | Yes | Writes code, so it comes last |
 
 ### 10.2 How factory code reaches other repos (D22)
@@ -761,3 +762,29 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 - [x] The mutation check covers all of it (248 breakages across four actions, all caught).
 - [x] Independent review (fresh context): no blocker. Fixed: a retry on a later attempt posted the plan twice (the marker now matches the run across attempts, triage too), the plan comment's author and time were not bound (`plan_still_approved` now needs a trusted author and a comment older than the approval), stale labels in the poster. Left: a half-applied label swap needs a manual clean-up (fails closed); comments from the automation account count as trusted prompt input.
 - [x] Hawkeye install (PR #19) and live check on throwaway issue #21 (2026-12-08): triage said `ready` (R1); after the owner applied `apiary:ready` the plan job succeeded in 41s: verdict `planned`, R1, six build turns, a concrete approach, files, failing-first tests, five acceptance checks, rollback and risks. `apiary:planned` set, `ready` removed, `plan-approved` not applied, run recorded (`claude-sonnet-5-5` works with the token; 6 turns, **$0.0475** estimate, about 12x triage). A first throwaway (#20, about a page the repo lacks) was bounced by triage as `needs-info`, as it should. **Not covered live:** an edit after `ready` (unit-tested), the board update (no project token), a stranger's issue. **Cosmetic bug seen:** `//` in plan text shows as `&#47;&#47;` (link neutralization is too broad). Throwaway closed.
+
+### 10.7 Slice 5: the reviewer agent
+
+*Approved 2026-12-09. A third read-only Claude worker, same two-job shape (D24). It reviews a pull request and says what it found; it never approves or merges (D1, D9).*
+
+**Trigger and safety (D26).** The caller workflow runs on `pull_request_target` (opened, reopened, ready for review, new commits), so the workflow, hooks and `CLAUDE.md` the credentialed job loads come from the **default branch**, not from the pull request. The job never checks out the pull request: the reader fetches the changed files and their patches through the API (capped; a cut-off is said in the prompt and in the comment) and puts them in the prompt as fenced, untrusted data. A pull request is reviewed only if it is open, not a draft, from the same repository (not a fork) and opened by an approver or the factory; anything else is skipped with a log line. Stranger pull requests therefore cost nothing and see no credential.
+
+**What the worker sees.** The pull request title and body, the diff, the plan comment from a linked issue (`Closes #N`, only if a trusted author posted it), the hive's tier rules and the default-branch checkout for surrounding context (`Read`, `Grep`, `Glob`). It does not see the builder's transcript. The prompt tells it to be skeptical, to check the diff against the plan's acceptance items, to look for weakened or missing tests, and to leave style and taste alone.
+
+**Answer and rules.** One JSON object: verdict (`approve`, `approve-with-changes`, `request-changes`), summary, findings (severity `blocker`, `should-fix` or `nit`; a changed file or none; a line or none; text), what it checked and what it could not. The rules, not the worker, decide the verdict: any `blocker` finding means `request-changes`; a `request-changes` verdict with no blocker is lowered to `approve-with-changes`; a diff that was cut off can never be a plain `approve`; a finding about a file the pull request does not change is dropped and counted. The comment also states the **path floor** of the changed files, so the human sees at a glance when a gate is touched.
+
+**What it posts.** One comment (marker names the run and the commit it reviewed) and a commit status `apiary/review` on that commit (`success` for approve, `success` with "changes suggested" for approve-with-changes, `failure` for request-changes), so an early merge is a conscious bypass (run 2 lesson). Nothing else: it does not approve, label, push or merge. A review of an older commit is discarded if the pull request moved while the worker ran. The run is recorded on the pull request (station `review`); the board is not written (its totals are per issue).
+
+**Not here.** The evaluator that runs the app (§2.5), checking that each new test fails before and passes after, automatic fix loops back to Build (slice 6), voting across several passes, and a ruleset that requires the status.
+
+**Known limits.** As triage and plan (the checkout's `CLAUDE.md` is loaded; the token is visible to the worker's process; cost is an estimate). The worker sees patches, not the whole new files; GitHub omits patches for very large or binary files, and the comment says so.
+
+**Files.** `actions/review/` (`review.py` pure; `review_reader.py`, `review_poster.py`; `agent/` and `post/` actions; README), `tests/test_review.py`, `tests/test_review_adapters.py`, and the mutation check covers it.
+
+**Definition of done**
+- [ ] Rules, prompt, rendering pure and tested.
+- [ ] Reader and poster tested against a fake GitHub (eligibility, fork and stranger pull requests, drafts, stale commit, cut-off diffs, bad answers, retries).
+- [ ] The mutation check covers all of it.
+- [ ] Independent review.
+- [ ] Hawkeye install and a live check on a throwaway pull request.
+
