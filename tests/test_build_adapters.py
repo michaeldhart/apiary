@@ -212,7 +212,7 @@ def good_edit(c):
 
 def meta(c, **extra):
     return {"run_url": RUN, "started": "2026-01-01T11:00:00Z", "ended": "2026-01-01T11:01:00Z", "model": "claude-sonnet-5-5",
-            "billing": "subscription", "config": "abc", "issue_sha": ISSUE_SHA, "base_sha": c.base, "ci_workflow": "ci.yml", **extra}
+            "billing": "subscription", "config": "abc", "issue_sha": ISSUE_SHA, "base_sha": c.base, **extra}
 
 
 class Eligibility(unittest.TestCase):
@@ -512,15 +512,11 @@ class Publish(unittest.TestCase):
         self.assertTrue(log[0].startswith("github-actions[bot]|41898282+github-actions[bot]@users.noreply.github.com|Build #5: Indexed surnames."))
         self.assertEqual(sh("rev-parse", "apiary/issue-5-run-9~1", cwd=self.c.origin).decode().strip(), self.c.base)
 
-    def test_ci_is_dispatched_on_the_branch_and_a_failure_is_said_on_the_pull_request(self):
+    def test_ci_is_not_started_and_the_pull_request_says_a_person_starts_it(self):
         fake = FakeGitHub()
         post(fake, self.c, patch=self.patch)
-        method, path, body = fake.calls("/dispatches")[0]
-        self.assertEqual((path, body), (f"/repos/{REPO}/actions/workflows/ci.yml/dispatches", {"ref": "apiary/issue-5-run-9"}))
-        broken = FakeGitHub(fail_on=("/dispatches",))
-        code, _ = post(broken, Checkout(self), patch=self.patch)
-        self.assertEqual(code, 0)
-        self.assertTrue(any("CI could not be started" in b for b in broken.posted("/issues/12/comments")))
+        self.assertEqual(fake.calls("/dispatches"), [])
+        self.assertIn("Approve workflows to run", fake.calls("/pulls")[0][2]["body"])
 
     def test_hooks_in_the_checkout_never_run(self):
         os.makedirs(os.path.join(self.c.work, ".git", "hooks"), exist_ok=True)
@@ -715,7 +711,6 @@ class Retries(unittest.TestCase):
         code, out = post(retry, self.c, patch=None, m=meta(self.c, run_url=RUN + "/attempts/2"), cwd=fresh(self.c).work)  # no patch is needed
         self.assertEqual(code, 0)
         self.assertEqual(retry.calls("/pulls"), [])
-        self.assertEqual(len(retry.calls("/dispatches")), 1)  # the first attempt may not have got as far as CI
         self.assertEqual(retry.labels_added(), ["apiary:building", "apiary:verifying"])
         self.assertIn("already exists", out)
 
