@@ -35,12 +35,8 @@ inputs:
     description: '"subscription" or "api".'
     required: false
     default: subscription
-  ci-workflow:
-    description: File name of the hive's CI workflow, which must accept workflow_dispatch.
-    required: false
-    default: ci.yml
   github-token:
-    description: Token with contents, pull-requests, issues and actions write.
+    description: Token with contents, pull-requests and issues write.
     required: false
     default: ${{ github.token }}
   project-token:
@@ -63,7 +59,6 @@ runs:
         APIARY_ENDED: ${{ inputs.ended }}
         APIARY_MODEL: ${{ inputs.model }}
         APIARY_BILLING: ${{ inputs.billing }}
-        APIARY_CI_WORKFLOW: ${{ inputs.ci-workflow }}
         APIARY_PROJECT_TOKEN: ${{ inputs.project-token }}
         APIARY_FACTORY_VERSION: ${{ github.action_ref }}
       run: python3 "$GITHUB_ACTION_PATH/../build_poster.py"

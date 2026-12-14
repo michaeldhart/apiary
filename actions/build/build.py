@@ -388,7 +388,8 @@ def render_pull_request(number: int, plan: planning.Plan, tier: str, answer: Ans
     if answer.notes:
         lines += ["", "Notes from the worker:"] + [f"- {md(n)}" for n in answer.notes]
     lines += ["", "This is a draft. CI and the reviewer check it; a person reads it and merges it (D1). The worker could "
-              "not push, and the factory checked that the change stays inside the approved plan.", "", f"Closes #{number}"]
+              "not push, and the factory checked that the change stays inside the approved plan.", "",
+              "CI may wait for a person to click **Approve workflows to run**. Read the diff first: that runs this code.", "", f"Closes #{number}"]
     return "\n".join(lines)
 
 

@@ -16,7 +16,7 @@ Same two-job shape as [triage](../triage/), [plan](../plan/) and [review](../rev
 Needs the plan install first (secret `CLAUDE_CODE_OAUTH_TOKEN`, `tiers` in `.apiary/hive.json`, and `automation` listing `github-actions[bot]`). Two repository settings are yours to change and are **not** done by this action:
 
 1. Settings, Actions, General: allow GitHub Actions to **create pull requests**. Without it, opening the draft fails with a 403. Pull requests the factory opens are never approvals.
-2. The hive's CI workflow needs a `workflow_dispatch:` trigger. A push made with the workflow's token starts no run, so the post job dispatches the CI by file name (`ci-workflow`, default `ci.yml`). Without it the pull request says CI was not started.
+2. Nothing to add to CI. The post job does not start it: on the factory's pull request GitHub holds the `pull_request` run until a person clicks **Approve workflows to run** (seen on a public hive). Read the diff before you click.
 
 Then `.github/workflows/apiary-build.yml`, with both actions pinned to a full commit SHA of this repository. Put the hive's own setup (for example installing dependencies) before the `build` step; the worker's `Bash` is limited to the rules in `commands`.
 
@@ -68,7 +68,6 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      actions: write
     steps:
       - uses: actions/checkout@<full-commit-sha>
         with:
@@ -83,11 +82,10 @@ jobs:
           started: ${{ needs.agent.outputs.started }}
           ended: ${{ needs.agent.outputs.ended }}
           model: ${{ needs.agent.outputs.model }}
-          ci-workflow: ci.yml
           project-token: ${{ secrets.APIARY_PROJECT_TOKEN }}
 ```
 
-Protect the workflow (risk `R3`). **Turn it off:** set the variable `APIARY_BUILD` to `off`. **Limits worth knowing:** the hive's CI runs the worker's code before anyone reads it, with whatever secrets that CI has, so keep it free of deploy secrets on branch runs; no commas inside a `commands` rule; the Claude token is visible to anything the worker runs through `Bash` (the accepted Phase 0 risk, D17), the worker's test run executes code it wrote, nothing yet checks that new tests fail first, and there is no retry or fix loop: a failed build goes to `apiary:blocked` and you decide.
+Protect the workflow (risk `R3`). **Turn it off:** set the variable `APIARY_BUILD` to `off`. **Limits worth knowing:** approving the pull request's CI run executes the worker's code with whatever secrets that CI has, so read the diff first and keep CI free of deploy secrets; no commas inside a `commands` rule; the Claude token is visible to anything the worker runs through `Bash` (the accepted Phase 0 risk, D17), the worker's test run executes code it wrote, nothing yet checks that new tests fail first, and there is no retry or fix loop: a failed build goes to `apiary:blocked` and you decide.
 
 ## Develop
 

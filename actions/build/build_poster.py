@@ -7,7 +7,7 @@ and committed with hooks off. Standard library only.
 
 Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_PATH, APIARY_RESULT, APIARY_PATCH, APIARY_PATCH_BYTES,
 APIARY_BASE_SHA, APIARY_ISSUE_SHA, APIARY_STARTED, APIARY_ENDED, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT,
-GITHUB_WORKSPACE, and optionally APIARY_CI_WORKFLOW, APIARY_MODEL, APIARY_BILLING, APIARY_FACTORY_VERSION,
+GITHUB_WORKSPACE, and optionally APIARY_MODEL, APIARY_BILLING, APIARY_FACTORY_VERSION,
 APIARY_PROJECT_TOKEN. The working directory is a checkout of APIARY_BASE_SHA with push credentials.
 """
 import json
@@ -204,25 +204,8 @@ def publish(github, repo, number, answer, packed, size, details, tiers, config, 
     pull, _ = open_pull_request(github, repo, number, branch, details, answer, paths, url, log)
     swap(github, base, "apiary:building", "apiary:plan-approved")
     swap(github, base, "apiary:verifying", "apiary:building")
-    # On a retry the first attempt may have stopped before CI was dispatched; a second run is harmless.
-    started = start_ci(github, repo, branch, meta.get("ci_workflow") or "ci.yml", log)
-    if not started:
-        github.request("POST", f"/repos/{repo}/issues/{pull}/comments", {"body": "\n".join([
-            build.marker(url), "**Apiary build:** the hive's CI could not be started on this branch "
-            f"(workflow `{meta.get('ci_workflow') or 'ci.yml'}` needs a `workflow_dispatch` trigger). "
-            "Close and reopen the pull request, or push to the branch, to start it."])})
     log(f"Opened draft pull request #{pull} from {branch}.")
     return "pass", f"draft pull request #{pull}; {len(paths)} file(s); tier {details['tier']}", False
-
-
-def start_ci(github, repo, branch, workflow, log):
-    """Dispatch the hive's CI on the branch: a push with the default token starts no run. True if it started."""
-    try:
-        github.request("POST", f"/repos/{repo}/actions/workflows/{urllib.parse.quote(workflow, safe='')}/dispatches", {"ref": branch})
-        return True
-    except GitHubError as error:
-        log(f"::warning::CI was not started: {error}")
-        return False
 
 
 def main(env=os.environ):
@@ -233,7 +216,7 @@ def main(env=os.environ):
         repo = env["GITHUB_REPOSITORY"]
         token = env.get("APIARY_PROJECT_TOKEN", "").strip()
         meta = {"run_url": triage_poster.run_url(repo, env), "issue_sha": env.get("APIARY_ISSUE_SHA", ""),
-                "base_sha": env.get("APIARY_BASE_SHA", ""), "ci_workflow": env.get("APIARY_CI_WORKFLOW", ""),
+                "base_sha": env.get("APIARY_BASE_SHA", ""),
                 "started": env.get("APIARY_STARTED") or triage_reader.now(),
                 "ended": env.get("APIARY_ENDED") or triage_reader.now(), "model": env.get("APIARY_MODEL", ""),
                 "billing": env.get("APIARY_BILLING", ""), "config": env.get("APIARY_FACTORY_VERSION", "")}
