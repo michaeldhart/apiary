@@ -349,6 +349,8 @@ MUTANTS = [
     ('build.py', 'a retry on attempt 2 is a different run', 'marker(run_url.split("/attempts/")[0])', 'marker(run_url)'),
     ('build.py', 'branch names take any text', 'f"apiary/issue-{int(number)}-run-{int(run_id)}"', 'f"apiary/issue-{number}-run-{run_id}"'),
     ('build.py', 'titles are not bounded', 'return title if len(title) <= 120 else title[:117] + "..."', 'return title'),
+    ('build_reader.py', 'the build does not wait for the old planned label to go', 'and settling < SETTLE_TRIES):', 'and False):'),
+    ('build_reader.py', 'the build waits too short for the old planned label', 'SETTLE_TRIES = 20', 'SETTLE_TRIES = 2'),
     ('build_reader.py', 'a second build starts while a pull request is open', '    if not resume and any(p.closed is None for p in prs):', '    if False:'),
     ('build_reader.py', 'any state may be built', 'if result.state not in wanted or not states or not set(states) <= {rules.PREFIX + s for s in wanted}:', 'if False:'),
     ('build_reader.py', 'several plans are built from', 'if len(found) > 1:', 'if False:'),
