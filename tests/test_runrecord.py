@@ -166,7 +166,7 @@ class Trust(unittest.TestCase):
         self.assertEqual(len(fake.posts), 1)
 
     def test_records_from_the_approver_and_the_factory_count(self):
-        fake = FakeGitHub([comment_of(make(1, cost_usd=1.0), "owner"), comment_of(make(2, cost_usd=1.0), "github-actions")])
+        fake = FakeGitHub([comment_of(make(1, cost_usd=1.0), "owner"), comment_of(make(2, cost_usd=1.0), "github-actions[bot]")])
         run(fake, make(3, cost_usd=1.0))
         self.assertIn("3 runs, $3.00", fake.posts[0][2]["body"])
 

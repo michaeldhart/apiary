@@ -257,6 +257,18 @@ class Eligibility(unittest.TestCase):
         self.assertIsNone(why)
         self.assertEqual(details["tier"], "R1")
 
+    def test_a_retry_does_not_wait_for_the_labels_it_expects(self):
+        slept = []
+        original = build_reader.gatekeeper.time.sleep
+        build_reader.gatekeeper.time.sleep = slept.append
+        try:
+            hist = HISTORY + [event(5, "apiary:building", "github-actions[bot]")]
+            fake = FakeGitHub(issue(("apiary:plan-approved", "apiary:building")), history=hist)
+            build_reader.eligibility(fake, REPO, 5, CFG, wait=0, resume=True)
+        finally:
+            build_reader.gatekeeper.time.sleep = original
+        self.assertEqual(slept, [])
+
     def test_it_gives_up_if_the_old_planned_label_never_goes(self):
         hist = HISTORY[:8]
         why = self.why(FakeGitHub(issue(("apiary:planned", "apiary:plan-approved")), history=hist))[0]

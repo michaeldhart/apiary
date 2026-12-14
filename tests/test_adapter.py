@@ -199,6 +199,44 @@ class Run(unittest.TestCase):
                 self.assertIn("cannot be trusted", out)
 
 
+class BotLogins(unittest.TestCase):
+    def test_graphql_bots_get_the_suffix_back_and_people_do_not(self):
+        self.assertEqual(gatekeeper.actor_login({"__typename": "Bot", "login": "github-actions"}), "github-actions[bot]")
+        self.assertEqual(gatekeeper.actor_login({"__typename": "User", "login": "owner"}), "owner")
+        self.assertEqual(gatekeeper.actor_login(None), "")
+
+    def labelled_by(self, kind, login, author="User"):
+        ready = event(2, "apiary:ready", login)
+        ready["actor"]["__typename"] = kind
+        reply = page([event(0, "apiary:detected"), event(1, "apiary:triaged"), event(1, "apiary:detected", added=False),
+                      ready], ["apiary:triaged", "apiary:ready"])
+        fake = FakeGitHub([reply], config={"approvers": ["owner"], "automation": []})
+        run(fake)
+        return removed(fake)
+
+    def test_a_bot_with_an_approvers_name_cannot_pass_a_gate(self):
+        self.assertEqual(self.labelled_by("Bot", "owner"), ["apiary:ready"])
+        self.assertEqual(self.labelled_by("User", "owner"), ["apiary:triaged"])
+
+    def test_the_factory_bot_as_graphql_names_it_is_the_factory(self):
+        triaged = event(1, "apiary:triaged", "github-actions")
+        triaged["actor"]["__typename"] = "Bot"
+        fake = FakeGitHub([page([event(0, "apiary:detected"), triaged], ["apiary:detected", "apiary:triaged"])])
+        run(fake)
+        self.assertEqual(removed(fake), ["apiary:detected"])
+
+    def test_the_queries_ask_what_kind_of_actor_it_was(self):
+        self.assertEqual(gatekeeper.QUERY.count("{ __typename login }"), 3)
+
+
+class UnexplainedLabels(unittest.TestCase):
+    def test_the_failure_names_the_labels_nothing_explains(self):
+        fake = FakeGitHub([page([event(0, "apiary:detected")], ["apiary:detected", "apiary:ready"])])
+        code, out = run(fake)
+        self.assertEqual((code, fake.writes), (1, []))
+        self.assertIn("does not explain: apiary:ready.", out)
+
+
 class GateLabelTimes(unittest.TestCase):
     events = [event(0, "apiary:detected"), event(0, "apiary:detected", added=False), event(1, "apiary:triaged"),
               event(2, "apiary:ready"), event(3, "apiary:planned"),

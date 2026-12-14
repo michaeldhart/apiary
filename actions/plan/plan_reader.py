@@ -12,7 +12,6 @@ APIARY_CLAUDE_OUT, APIARY_PLAN ("off" disables).
 import json
 import os
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for sibling in ("gatekeeper", "runrecord", "triage"):
@@ -58,13 +57,10 @@ def eligibility(github, repo, number, config, wait=3.0):
         return "it is a pull request", None
     if issue.get("state") != "open":
         return "it is closed", None
-    for attempt in range(4):  # GitHub's label history can lag behind the labels for a moment
-        events, labels, prs, gate_changed = gatekeeper.read_issue(github, repo, number)
-        if rules.history_matches(events, labels):
-            break
-        time.sleep(wait)
-    else:
+    seen = gatekeeper.read_settled(github, repo, number, gate="ready", wait=wait)
+    if seen is None:
         return "its label history has not caught up with its labels", None
+    events, labels, prs, gate_changed = seen
     result = rules.replay(events, prs, config, gate_changed)
     states = [l for l in labels if l.startswith(rules.PREFIX)]
     if result.state != "ready" or states != ["apiary:ready"]:

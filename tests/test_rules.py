@@ -87,11 +87,14 @@ class Table(unittest.TestCase):
 
     def test_factory_may_apply_the_other_states_but_a_stranger_may_not(self):
         self.assertIsNone(decide("detected", "triaged", BOT))
-        self.assertIsNone(decide("detected", "triaged", "factory-bot"))  # GraphQL login form
+        self.assertIn("approver or the factory", decide("detected", "triaged", "factory-bot"))  # a person with the bot's name
         self.assertIn("approver or the factory", decide("detected", "triaged", STRANGER))
 
     def test_anyone_may_apply_detected_to_a_new_issue(self):
         self.assertIsNone(decide(None, "detected", STRANGER))
+
+    def test_a_bot_named_like_an_approver_is_not_that_person(self):
+        self.assertIn("only an approver", decide("triaged", "ready", OWNER + "[bot]"))
 
     def test_logins_ignore_case(self):
         self.assertIsNone(decide("triaged", "ready", "Owner"))
