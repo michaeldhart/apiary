@@ -26,14 +26,14 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
     approved: label(name: "apiary:plan-approved") { updatedAt }
     issue(number: $number) {
       createdAt
-      author { login }
+      author { __typename login }
       labels(first: 100) { nodes { name } }
       timelineItems(first: 100, after: $after, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) {
         pageInfo { hasNextPage endCursor }
         nodes {
           __typename
-          ... on LabeledEvent { createdAt actor { login } label { name } }
-          ... on UnlabeledEvent { createdAt actor { login } label { name } }
+          ... on LabeledEvent { createdAt actor { __typename login } label { name } }
+          ... on UnlabeledEvent { createdAt actor { __typename login } label { name } }
         }
       }
     }
@@ -127,6 +127,13 @@ def read_pull_requests(github, repo, number):
         after = page["pageInfo"]["endCursor"]
 
 
+def actor_login(actor):
+    """The login as REST writes it. GraphQL leaves "[bot]" off a bot's, which could then pass for a person's."""
+    actor = actor or {}
+    name = actor.get("login", "")
+    return name + "[bot]" if name and actor.get("__typename") == "Bot" else name
+
+
 def read_issue(github, repo, number):
     owner, name = repo.split("/", 1)
     events, after = [], None
@@ -137,7 +144,7 @@ def read_issue(github, repo, number):
         for node in page["nodes"]:
             label = node["label"]["name"]
             if label.startswith(rules.PREFIX):
-                actor = (node.get("actor") or {}).get("login", "")
+                actor = actor_login(node.get("actor"))
                 events.append(rules.Event(node["createdAt"], node["__typename"] == "LabeledEvent",
                                           label[len(rules.PREFIX):], actor))
         if not page["pageInfo"]["hasNextPage"]:
@@ -148,9 +155,35 @@ def read_issue(github, repo, number):
     gate_changed = {state: (repository.get(alias) or {}).get("updatedAt")
                     for state, alias in (("ready", "ready"), ("plan-approved", "approved"))}
     prs = read_pull_requests(github, repo, number)
-    author = (issue.get("author") or {}).get("login", "")
+    author = actor_login(issue.get("author"))
     events = rules.with_creation_label(events, labels, issue["createdAt"], author)
     return events, labels, prs, gate_changed
+
+
+SETTLE_TRIES = 20
+
+
+def read_settled(github, repo, number, gate=None, wait=3.0):
+    """read_issue once it can be judged, or None if the label history never caught up with the labels.
+
+    A worker starts on the gate label itself, and the gatekeeper takes the previous state label off a
+    few seconds later. So while `gate` sits beside another state label, wait for that one to go.
+    """
+    lagging, settling = 0, 0
+    while True:
+        seen = read_issue(github, repo, number)
+        events, labels = seen[0], seen[1]
+        if rules.history_matches(events, labels):
+            states = [l for l in labels if l.startswith(rules.PREFIX)]
+            if gate and rules.PREFIX + gate in states and len(states) > 1 and settling < SETTLE_TRIES:
+                settling += 1
+                time.sleep(wait)
+                continue
+            return seen
+        lagging += 1
+        if lagging >= 4:
+            return None
+        time.sleep(wait)
 
 
 def removal_note(event, result, events, config):
@@ -181,7 +214,10 @@ def run(github, repo, number, switch="", event=None, attempts=4, wait=3.0, log=p
         if attempt < attempts:
             time.sleep(wait)
     else:
-        log("The label history never matched the labels. Nothing changed.")
+        unexplained = ", ".join(rules.unexplained(events, labels))
+        log(f"::error::The label history does not explain: {unexplained}. Nothing changed. If this stays, remove "
+            "a named label the issue has. For one it lacks, apply it and remove it again, but note that applying "
+            f"{' or '.join(rules.PREFIX + s for s in rules.HUMAN_ONLY)} is an approval and starts a worker.")
         return 1
 
     result = rules.replay(events, prs, config, gate_changed)

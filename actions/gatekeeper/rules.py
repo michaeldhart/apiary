@@ -49,9 +49,8 @@ WITHDRAW_TO = {"ready": "triaged", "plan-approved": "planned"}
 
 
 def login(name: str) -> str:
-    """GitHub's REST API says "github-actions[bot]"; GraphQL says "github-actions"."""
-    name = (name or "").lower()
-    return name[: -len("[bot]")] if name.endswith("[bot]") else name
+    """Logins ignore case. A bot keeps its "[bot]" suffix, so a configured name never matches both kinds."""
+    return (name or "").lower()
 
 
 @dataclass(frozen=True)
@@ -150,24 +149,30 @@ def with_creation_label(events: Sequence[Event], labels: Sequence[str],
     return list(events)
 
 
+def unexplained(events: Sequence[Event], labels: Sequence[str]) -> List[str]:
+    """The state labels whose presence, or absence, the label history does not explain."""
+    found = []
+    for state in STATES:
+        mine = [e for e in events if e.state == state]
+        present = PREFIX + state in labels
+        if not mine:
+            if present:
+                found.append(PREFIX + state)
+            continue
+        latest = max(e.time for e in mine)
+        # An add and a remove in the same second can have happened in either order.
+        if present not in {e.added for e in mine if e.time == latest}:
+            found.append(PREFIX + state)
+    return found
+
+
 def history_matches(events: Sequence[Event], labels: Sequence[str]) -> bool:
     """Whether the label history explains the labels the issue has now.
 
     GitHub's history can lag behind the labels for a moment. Acting then would remove a label
     that was just applied correctly, so the adapter waits until this is true.
     """
-    for state in STATES:
-        mine = [e for e in events if e.state == state]
-        present = PREFIX + state in labels
-        if not mine:
-            if present:
-                return False
-            continue
-        latest = max(e.time for e in mine)
-        # An add and a remove in the same second can have happened in either order.
-        if present not in {e.added for e in mine if e.time == latest}:
-            return False
-    return True
+    return not unexplained(events, labels)
 
 
 def replay(events: Sequence[Event], prs: Sequence[PullRequest], config: Config,

@@ -13,6 +13,8 @@ Keeps a hive issue's `apiary:` state label valid, and keeps the human gates huma
 }
 ```
 
+Write a bot with its `[bot]` suffix, as above: a name without it means a person and never matches a bot.
+
 2. `.github/workflows/apiary-gatekeeper.yml`, pinned to a full commit SHA of this repository:
 
 ```yaml

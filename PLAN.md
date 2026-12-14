@@ -638,6 +638,8 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 | `blocked` | any state | factory or approver | |
 
 - **Moving back:** an approver may move to any state the issue already passed through (rework, correcting a slip), including leaving `blocked`. Withdrawing a gate is just removing `ready` or `plan-approved`, which returns the issue to the state before.
+- **Bots are not people:** a bot's login keeps its `[bot]` suffix (GraphQL omits it, so the adapter asks for the actor's type and adds it back). Write the factory in `automation` as `github-actions[bot]`; a name in `approvers` never matches a bot of the same name.
+- **Workers wait for the old label:** Plan and Build start on the gate label itself, so their readers share one wait (`read_settled`) until the gatekeeper has removed the previous state label.
 - **Swapping labels** records an add and a remove in the same second, in either order; the add is read first.
 - **One state:** accepting a new state removes the old one, so a person only ever *adds* a label. `type:` and `risk:` labels are not managed.
 - **Pull request evidence** counts only for pull requests from branches of the hive repository itself. A fork's pull request, or one in another repository, can be opened by anyone.
@@ -655,7 +657,9 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 - A pull request from a fork never counts, even after a maintainer merges it.
 - The late-removal comment depends on the one triggering run; if GitHub replaces a queued run with a newer one, the comment is not posted (the labels are still correct).
 - History is judged against today's pull request links and approver list: unlinking a pull request, or changing an approver's login, can move an issue back.
-- Tampering that leaves the history not matching the labels makes the run fail and change nothing; the owner sees a failed run.
+- Tampering that leaves the history not matching the labels (also a transferred issue) makes the run fail and change nothing; the failed run names the labels, and a person clears them by hand.
+
+**Deferred findings from the first review (issue #3), settled 2026-12:** bot/user conflation and the CI `checkout` pin are fixed; the mismatch failure now says what to do. A label set at creation does leave a history event (checked on five Hawkeye issues, 1–2 s after creation), so the fallback stays and nothing more is needed. DECISION: factory-applied labels starting no gatekeeper run is accepted, because every worker that writes labels re-checks the issue just before writing and every consumer replays the history. DECISION: judging history against today's pull request links and approver list is accepted (first limit above).
 
 **Files (planned).** `apiary`: `actions/gatekeeper/` (`action.yml`, `rules.py`, `gatekeeper.py`), `tests/`, a CI workflow. Hive: `.github/workflows/apiary-gatekeeper.yml`, `.apiary/hive.json`, and both added to its protected files.
 

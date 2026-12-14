@@ -23,7 +23,7 @@ from test_adapter import event, page, pr_page  # noqa: E402
 REPO = "owner/hive"
 TIERS = [{"path": "_documents/**", "tier": "R3"}, {"path": "assets/js/**", "tier": "R1"}]
 CONFIG = {"approvers": ["owner"], "automation": ["github-actions[bot]"], "tiers": TIERS}
-plan_reader.time.sleep = lambda seconds: None  # the label history never needs waiting for in tests
+plan_reader.gatekeeper.time.sleep = lambda seconds: None  # the label history never needs waiting for in tests
 HISTORY = [event(0, "apiary:detected", "owner"), event(1, "apiary:triaged", "github-actions[bot]"),
            event(1, "apiary:detected", "github-actions[bot]", added=False),
            event(2, "apiary:ready", "owner"), event(2, "apiary:triaged", "owner", added=False)]
@@ -111,6 +111,22 @@ class Eligibility(unittest.TestCase):
         why, details = self.why(FakeGitHub())
         self.assertIsNone(why)
         self.assertEqual((details["title"], details["approved_at"]), ("Search is broken", READY_AT))
+
+    def test_it_waits_for_the_gatekeeper_to_take_the_old_triaged_label_off(self):
+        class Settling(FakeGitHub):
+            reads = 0
+
+            def graphql(self, query, variables):
+                if "RENAMED_TITLE_EVENT" in query or "closedByPullRequestsReferences" in query:
+                    return super().graphql(query, variables)
+                self.reads += 1
+                if self.reads <= 3:  # `ready` is on, and `triaged` has not been removed yet
+                    return page(HISTORY[:4], ["apiary:triaged", "apiary:ready", "risk:R1", "type:bug"])
+                return super().graphql(query, variables)
+
+        why, details = self.why(Settling())
+        self.assertIsNone(why)
+        self.assertEqual(details["approved_at"], READY_AT)
 
     def test_other_states_are_not_planned(self):
         for labels in (("apiary:triaged",), ("apiary:ready", "apiary:planned"), ("risk:R1",), ()):
