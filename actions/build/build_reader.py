@@ -69,6 +69,9 @@ def find_plan(comments, config):
     return None, (comment, recorded)
 
 
+SETTLE_TRIES = 20
+
+
 def eligibility(github, repo, number, config, wait=3.0, resume=False):
     """(why not or None, details). The issue must carry a valid, unchanged approval of one plan, and no pull request yet.
 
@@ -82,13 +85,22 @@ def eligibility(github, repo, number, config, wait=3.0, resume=False):
         return "it is a pull request", None
     if issue.get("state") != "open":
         return "it is closed", None
-    for attempt in range(4):  # GitHub's label history can lag behind the labels for a moment
+    lagging, settling = 0, 0
+    while True:
         events, labels, prs, gate_changed = gatekeeper.read_issue(github, repo, number)
         if rules.history_matches(events, labels):
+            # The gatekeeper takes the old `apiary:planned` off a few seconds after the owner approves, and
+            # this run starts on the approval itself, so wait for that label to go (a live check hit this).
+            if (rules.PREFIX + "planned" in labels and rules.PREFIX + "plan-approved" in labels
+                    and settling < SETTLE_TRIES):
+                settling += 1
+                time.sleep(wait)
+                continue
             break
+        lagging += 1  # GitHub's label history can lag behind the labels for a moment
+        if lagging >= 4:
+            return "its label history has not caught up with its labels", None
         time.sleep(wait)
-    else:
-        return "its label history has not caught up with its labels", None
     result = rules.replay(events, prs, config, gate_changed)
     states = [l for l in labels if l.startswith(rules.PREFIX)]
     wanted = ("plan-approved", "building") if resume else ("plan-approved",)

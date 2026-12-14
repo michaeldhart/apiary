@@ -240,6 +240,28 @@ class Eligibility(unittest.TestCase):
         hist = HISTORY[:7] + [event(4, "apiary:plan-approved", "stranger"), event(4, "apiary:planned", "stranger", added=False)]
         self.assertIn("not a valid", self.why(FakeGitHub(history=hist))[0])
 
+    def test_it_waits_for_the_gatekeeper_to_take_the_old_planned_label_off(self):
+        # A live check: this run starts on the approval, and the gatekeeper removes `apiary:planned` a few seconds later.
+        class Settling(FakeGitHub):
+            reads = 0
+
+            def graphql(self, query, variables):
+                if "RENAMED_TITLE_EVENT" in query or "closedByPullRequestsReferences" in query:
+                    return super().graphql(query, variables)
+                self.reads += 1
+                if self.reads <= 3:
+                    return page(HISTORY[:8], ["apiary:planned", "apiary:plan-approved", "risk:R1", "type:bug"])
+                return page(HISTORY, ["apiary:plan-approved", "risk:R1", "type:bug"])
+
+        why, details = self.why(Settling())
+        self.assertIsNone(why)
+        self.assertEqual(details["tier"], "R1")
+
+    def test_it_gives_up_if_the_old_planned_label_never_goes(self):
+        hist = HISTORY[:8]
+        why = self.why(FakeGitHub(issue(("apiary:planned", "apiary:plan-approved")), history=hist))[0]
+        self.assertIn("not a valid apiary:plan-approved", why)
+
     def test_pull_requests_and_closed_issues_are_skipped(self):
         self.assertIn("pull request", self.why(FakeGitHub(issue(pull_request={})))[0])
         self.assertIn("closed", self.why(FakeGitHub(issue(state="closed")))[0])
