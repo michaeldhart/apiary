@@ -331,6 +331,71 @@ class Changes(unittest.TestCase):
         self.assertIn("only an approver", changes.comment)
 
 
+class FinishedIssues(unittest.TestCase):
+    """An issue a merged pull request closed becomes `merged`; nothing else does."""
+    UP_TO_VERIFYING = [at(0, "detected"), at(1, "triaged"), at(2, "ready"), at(3, "planned"),
+                       at(4, "plan-approved"), at(5, "building"), at(6, "verifying")]
+    # Open while `verifying` was applied (10:06), merged half a minute later.
+    MERGED_LATER = [PullRequest(created="2026-01-01T00:00:00Z", closed="2026-01-01T10:06:30Z",
+                                merged="2026-01-01T10:06:30Z")]
+    CLOSED_UNMERGED = [PullRequest(created="2026-01-01T00:00:00Z", closed="2026-01-01T10:06:30Z")]
+
+    def finish(self, events, completed=True, prs=MERGED_LATER):
+        result = replay(events, prs)
+        return rules.finish_if_merged(result, completed, prs)
+
+    def test_a_merged_pull_request_that_closed_the_issue_makes_it_merged(self):
+        self.assertEqual(self.finish(self.UP_TO_VERIFYING).state, "merged")
+
+    def test_every_state_a_pull_request_can_close_from_becomes_merged(self):
+        for stop in ("building", "verifying", "awaiting-approval"):
+            events = self.UP_TO_VERIFYING[:5] + [at(5, "building")]
+            if stop != "building":
+                events.append(at(6, "verifying"))
+            if stop == "awaiting-approval":
+                events.append(at(7, "awaiting-approval"))
+            self.assertEqual(self.finish(events).state, "merged", stop)
+
+    def test_the_new_state_counts_as_passed(self):
+        self.assertIn("merged", self.finish(self.UP_TO_VERIFYING).passed)
+
+    def test_an_issue_not_closed_as_completed_is_left_alone(self):
+        self.assertEqual(self.finish(self.UP_TO_VERIFYING, completed=False).state, "verifying")
+
+    def test_a_pull_request_that_was_not_merged_is_not_enough(self):
+        for prs in (OPEN_PR, self.CLOSED_UNMERGED):
+            self.assertEqual(self.finish(self.UP_TO_VERIFYING, prs=prs).state, "verifying")
+        self.assertNotEqual(self.finish(self.UP_TO_VERIFYING, prs=[]).state, "merged")
+
+    def test_blocked_stays_blocked(self):
+        events = self.UP_TO_VERIFYING + [at(7, "blocked")]
+        self.assertEqual(self.finish(events).state, "blocked")
+
+    def test_an_issue_that_has_not_reached_a_pull_request_is_left_alone(self):
+        for events in ([at(0, "detected"), at(1, "triaged"), at(2, "ready")], self.UP_TO_VERIFYING[:4]):
+            self.assertNotEqual(self.finish(events).state, "merged")
+
+    def test_a_later_state_is_not_pulled_back_to_merged(self):
+        events = self.UP_TO_VERIFYING + [at(7, "merged", BOT), at(8, "monitoring", BOT)]
+        self.assertEqual(self.finish(events).state, "monitoring")
+        self.assertEqual(replay(events, self.MERGED_LATER).rejections, [])
+
+    def test_waiting_for_the_record_only_while_it_could_still_arrive(self):
+        verifying = replay(self.UP_TO_VERIFYING, [])
+        self.assertTrue(rules.awaiting_merge_record(verifying, True, []))
+        self.assertTrue(rules.awaiting_merge_record(verifying, True, OPEN_PR))
+        self.assertTrue(rules.awaiting_merge_record(verifying, True, self.CLOSED_UNMERGED))
+        self.assertFalse(rules.awaiting_merge_record(verifying, True, self.MERGED_LATER))
+        self.assertFalse(rules.awaiting_merge_record(verifying, False, []))
+        self.assertFalse(rules.awaiting_merge_record(replay(self.UP_TO_VERIFYING[:3], []), True, []))
+
+    def test_the_label_it_applies_survives_a_replay(self):
+        """Once the factory has applied the label, replaying the history gives `merged` with no help."""
+        events = self.UP_TO_VERIFYING + [at(7, "merged", BOT), at(7, "verifying", BOT, added=False)]
+        result = replay(events, self.MERGED_LATER)
+        self.assertEqual((result.state, result.rejections), ("merged", []))
+
+
 def load_history(number):
     """The real label history of an issue from the hand-run factory tasks."""
     with open(os.path.join(HERE, "fixtures", f"hawkeye-issue-{number}.json")) as f:
