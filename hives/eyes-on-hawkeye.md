@@ -1,6 +1,6 @@
 # Hive profile: eyes-on-hawkeye
 
-Status: **onboarding in progress** (gates landed 2026-11-12; see §11) · Last audited: 2026-11-12 · Owner: Michael Hart
+Status: **onboarded; factory running** (gates landed 2026-11-12, workers installed 2026-12; first full run 2026-12-15, issue #43; see §11 and §12) · Last audited: 2026-11-12 (facts in §1 to §4 are as of that audit) · Owner: Michael Hart
 
 ## 1. Identity
 - **Repo:** [michaeldhart/eyes-on-hawkeye](https://github.com/michaeldhart/eyes-on-hawkeye), **public**, default branch `main`, 38 commits at audit time, 0 open issues or PRs.
@@ -113,12 +113,23 @@ Items marked **(R3)** touch gates or context, so the owner (with Claude, interac
 - [x] Automated axe-core accessibility check in CI (issue #4, PR #5; the first hand-run task, see PLAN.md §9).
 - [ ] Add an external-link check **(R3, workflows)**.
 - [x] Follow-up from the first run's independent review (issue #7, PR #8; PLAN.md §9 run 2).
-- [ ] Remaining accessibility-check findings (issue #10).
+- [x] Remaining accessibility-check findings (issue #10, done by hand: PR #37, 2026-12-14; it touched R3 paths, which Build refuses by design).
 - [ ] Note for the owner: visitors' search depends on a third-party CDN (Lunr from cdnjs); self-hosting it would remove that.
 - [x] Labels created (14 `apiary:` states, 4 `risk:`, 3 `type:`).
 - [x] Issue forms merged (PR #3).
 - [x] Projects board created (project #1), repo linked, fields added.
 - [x] Board views set up by the owner (2026-11-15).
 - [ ] Confirm the board's auto-add rule is on for this repo.
-- [ ] Add the Claude credential secret (D17).
-- [ ] Choose the first factory tasks. Suggested: a small R1 or R2 item (for example the RSS feed, R2) before any R3 content ingest; then the first ingest, with the owner approving every claim.
+- [x] Add the Claude credential secret (D17): `CLAUDE_CODE_OAUTH_TOKEN`; the board token is `APIARY_PROJECT_TOKEN`.
+- [x] First factory tasks: throwaway checks (issues #12, #28, #31, #36), then the first real run, issue #43 (a footer date, R2; PLAN.md §9 run 3).
+- [ ] More small R1 or R2 items (for example the RSS feed, R2) before any R3 content ingest; then the first ingest, with the owner approving every claim. Build refuses R3 paths, so an ingest or a change to the checkers is hand-made until that changes.
+
+## 12. Factory install (as of 2026-12-15)
+What a hive needs for the workers to run, so the next hive can copy it. Everything under `.github/workflows/` and `.apiary/` is `R3` (a gate).
+- **Workflows**, each pinned to a full apiary commit (now `ab5f8af`; moving a pin is a pull request here): `apiary-gatekeeper.yml` (issues: opened, labeled, unlabeled, closed), `apiary-triage.yml`, `apiary-plan.yml`, `apiary-build.yml`, `apiary-review.yml`. Each worker has a read-only `agent` job and a `post` job (README of each action in apiary).
+- **Config:** `.apiary/hive.json` holds the approvers (the owner), the automation identity (`github-actions[bot]`, written with its suffix) and the path-to-tier rules of §4.
+- **Secrets:** `CLAUDE_CODE_OAUTH_TOKEN` (the `agent` jobs only) and `APIARY_PROJECT_TOKEN` (the run record's board update).
+- **Repo settings the install needed:** Actions may create pull requests (Build opens a draft); an Actions policy that allows `pull_request_target` for `apiary-review.yml` only (GitHub blocks it on public repos otherwise); the ruleset still requires the `checks` status and one approving review.
+- **Build's commands:** the workflow allows the worker only the three Python check scripts (`check_people.py`, `check_i18n.py`, `check_pdfs.py`). It cannot run Jekyll or the accessibility check, so CI is the first real test of rendering (PLAN.md §6.2).
+- **Human steps per task:** apply `apiary:ready`, apply `apiary:plan-approved`, read the draft and click "Approve workflows to run", mark the draft ready, merge.
+- **Known quirks:** CI on a Build pull request waits for that click; the browser install in `ci.yml` failed once on a third-party apt repository (rerun fixed it).

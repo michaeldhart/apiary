@@ -8,7 +8,7 @@ Apiary is an internal **software factory**: a pipeline of narrow agents and auto
 
 ## Current phase
 
-**Building the automation in small slices** (PLAN.md §10). Design and decisions are still tracked in [PLAN.md](PLAN.md). Build only the slice the owner has approved; don't start the next one, add dependencies or change the tech stack without asking.
+**MVP candidate** (2026-12-15): slices 0 to 6 are built and live in the first hive, and the owner is now working real issues through the factory and tuning the process. Changes are small, owner-approved fixes and slices (PLAN.md §6.2 lists what is open; §10 describes what is built). Design and decisions are tracked in [PLAN.md](PLAN.md). Build only what the owner has approved; don't add dependencies or change the tech stack without asking.
 
 - Factory code is **Python with no dependencies** (D21), shipped as composite actions that hives pin by commit (D22).
 - Code is a **gate**: change it on a branch and a pull request, never directly on `main`. Docs may still be committed directly when the owner asks.

@@ -6,11 +6,24 @@ Themed as an apiary: target projects are **hives**, agents are **workers**, work
 
 ## Status
 
-**Automating in small slices** (PLAN.md §10). First: the [gatekeeper](actions/gatekeeper/), which keeps issue state labels valid and human gates human-only; then the [run record](actions/runrecord/), a receipt for each agent run that feeds the project board; then the [triage worker](actions/triage/), a read-only Claude worker that proposes a tier and readiness for new issues; then the [plan worker](actions/plan/), which writes a plan for accepted issues and checks that an approval still covers the text that was approved; then the [review worker](actions/review/), which reviews a pull request's diff and posts findings and a status, never an approval; then the [build worker](actions/build/), the only one that writes code: it cannot push, and a separate job checks its patch against the approved plan before opening a draft pull request. The planning work behind it:
+**MVP candidate** (2026-12-15). The loop from issue to production runs in one hive, [eyes-on-hawkeye](hives/eyes-on-hawkeye.md): the first real feature went from an issue form to the live site in about fourteen minutes, for about $0.18 of model spend, with a person applying each gate. What is built, and what is still open, is in [PLAN.md §6](PLAN.md).
+
+| Piece | What it does | Uses a model |
+|---|---|---|
+| [Gatekeeper](actions/gatekeeper/) | Keeps each issue's `apiary:` state label valid, keeps the human gates human-only, and marks an issue `merged` when a merged pull request closes it | No |
+| [Run record](actions/runrecord/) | A receipt for every agent run (turns, tokens, time, estimated cost), posted as a comment and written to the project board | No |
+| [Triage worker](actions/triage/) | Reads a new issue and proposes a type, risk tier, size and readiness | Yes, read-only |
+| [Plan worker](actions/plan/) | Writes a plan for an accepted issue, and checks an approval still covers the text that was approved | Yes, read-only |
+| [Build worker](actions/build/) | The only one that writes code: it cannot push, and a separate job checks its patch against the approved plan before opening a **draft** pull request | Yes |
+| [Review worker](actions/review/) | Reads a pull request's diff and posts findings and an `apiary/review` status; never an approval | Yes, read-only |
+
+A person still applies `apiary:ready` and `apiary:plan-approved`, clicks "Approve workflows to run" on a build, marks the draft ready and merges (D1). Deploy and monitoring stay the hive's own workflows.
+
+The planning work behind it:
 
 1. Define the full loop (Detection, Triage, Plan, Build, Verify, Human Approval, Deploy, Refinement, Monitoring).
 2. Choose the tools that move and track work through the loop.
-3. Design an admin UI on top (entities, system design, tech).
+3. Design an admin UI on top (entities, system design, tech): not started.
 
 ## How a worker is kept safe: two jobs, never both keys
 

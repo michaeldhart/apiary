@@ -2,7 +2,7 @@
 
 > A software factory, themed as an apiary (D5). Shared scratchpad for Michael and Claude. Edit freely; mark open questions with `Q:` and decisions with `DECISION:`.
 
-Status: **draft 0.1** (2026-11-10)
+Status: **MVP candidate** (2026-12-15). Slices 0 to 6 and the merged-on-close fix are built and live-checked on `eyes-on-hawkeye`; the first full run took a real feature from issue to production (§10.8). What is left is in §6.
 
 ---
 
@@ -37,6 +37,9 @@ Status: **draft 0.1** (2026-11-10)
 | D25 | An approval counts only while the text it covered is unchanged | Rules in `actions/plan/binding.py`: fail closed on any edit at or after the approval (§10.6). |
 | D26 | The reviewer runs from the default branch on `pull_request_target`, never checks out the pull request, and reads its diff through the API | A pull request cannot change the workflow, the hooks or `CLAUDE.md` the credentialed job loads. Only pull requests from the same repository by an approver or the factory are reviewed. The review is a comment and a commit status, never an approval (§10.7). |
 | D27 | Build produces a patch in a job that cannot write; a separate job checks it and is the only one that pushes | The code-writing agent never holds a git or GitHub credential. The poster applies the patch to a fresh checkout and refuses anything outside the approved plan or in a gate path, then opens a draft pull request (§10.8). |
+
+| D28 | The gatekeeper applies `apiary:merged` itself, when an issue closes as completed with a merged pull request from the hive's own branches linked | Nothing else could: the merge is a person's act and the gatekeeper already reads the evidence (§10.3). Hives add `closed` to its triggers. |
+| D29 | Build does not start the hive's CI; a person's "Approve workflows to run" click is the normal start | A dispatched run did not satisfy the required `checks` status, and the click doubles as a read-the-diff moment before the worker's code runs (§10.8). |
 
 **Pending decisions:** none blocking. Post-MVP candidates: API-key credential, GitHub Pro for hive-repo rulesets, separate agent sandbox (§3).
 
@@ -334,7 +337,7 @@ Plan owns both the standing context agents work from and the plan for each issue
 | `building` | `A` (Build) | Claimed; a run is in flight. |
 | `verifying` | `S` | PR ready; Verify running (up to two fix loops back to `building`). |
 | `awaiting-approval` | `S` | Verification passed; packet ready for the human. |
-| `merged` | GitHub (human merge, D9) | Deploy on merge (D8) is running. |
+| `merged` | `A`: the gatekeeper, when a merged PR closes the issue (D28) | Human merge (D9); deploy on merge (D8) is running. |
 | `monitoring` | `S` | Post-deploy watch window open. |
 | `closed` | `S` | Window closed healthy; or `reverted`, which spawns a new issue. |
 | `blocked` | any station | Parked for a human with a summary (any state can enter it). |
@@ -388,7 +391,7 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - **Compliance** at work: audit trail and approval records should satisfy it by design.
 - **Sandbox escape is demonstrated, not theoretical** (Ona): agents route around denylists and sandboxes just to finish a task. Needs real isolation and egress control; see principle 14.
 - **Spec quality** is the main quality lever; under-specified issues produce rough output.
-- **Approvals are bound to content only where checked:** the rules exist (`binding.py`, D25) and plan enforces them for `ready`; Build must enforce them for `plan-approved` (§10.6).
+- **Approvals are bound to content only where checked:** the rules are in `binding.py` (D25); Plan enforces them for `ready` and Build for `plan-approved`. A new consumer of an approval must call them too.
 - **Taste/UX blind spot**: no automated gate catches it; needs human dogfooding and a design reference.
 - **Upfront human cost**: expect days of full-time effort building the factory before the steady-state savings appear.
 - **Feature bloat** from cheap output.
@@ -408,39 +411,60 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 
 ## 6. Open items / next steps
 
-- [x] Deep-read the Ona posts (software-factory-what-we-learned, week 1, AI-SDLC framework, platform engineer, Automations, sandbox escape) and fold into §1, §2, §3, §5.
-- [x] Look for Anthropic's published material on the concept and fold into §1.2, §1.6, §2, §3, §5. (No post is titled "software factory"; see §1.2.)
-- [x] Consolidated §1.2 into a synthesis; detail moved to SOURCE-NOTES.md.
-- [ ] Pick the first target project and audit its test/CI readiness.
-- [x] Draft a spec card for every station and the shared conventions (§2.0-2.10); Context merged into Plan (D10).
-- [ ] Refine the station cards one by one (suggested order: Plan, Build, Verify, then Triage, Approval, Deploy, Refinement, Monitoring, Detection).
-- [x] Per-hive profile template (`hives/_template.md`) and the first profile (`hives/eyes-on-hawkeye.md`).
-- [x] Label names confirmed (D14); human-only enforcement designed (§2.0).
-- [x] `apiary` repo made public; free plan with the fallback gate for private hives (D16).
-- [x] Phase 0 credential: consumer subscription; API key is post-MVP (D17).
-- [ ] Post-MVP: switch to an API key with a spend cap; revisit GitHub Pro for hive-repo rulesets; separate agent sandbox.
-- [x] GitHub Projects board "Apiary" (project #1, private) created with the hive repo linked and the fields from §3; issue forms for the first hive were merged in eyes-on-hawkeye PR #3.
-- [x] Owner set up the board's label-filter views (2026-11-15).
-- [ ] Owner: confirm the board's auto-add rule is on (§3).
-- [ ] Implement the human-only label check and the claim-time timeline validation (§2.0).
-- [x] Audited `eyes-on-hawkeye` and drafted its hive profile (D18).
-- [x] Hawkeye gates landed: PR CI, `main` ruleset, `CLAUDE.md` split with an Apiary section, `init.sh` (PR #1, 2026-11-12).
-- [x] Hawkeye PDF hash check, smoke test and daily live-site monitor landed (PR #2, 2026-11-13).
-- [x] First factory task run by hand end to end on `eyes-on-hawkeye` (issue #4, PR #5: automated accessibility check; retrospective in §9).
-- [ ] Finish the rest of the onboarding checklist in `hives/eyes-on-hawkeye.md`: external-link check, the Claude credential secret, more tasks.
-- [x] Follow-up for the review findings from run 1: `eyes-on-hawkeye` issue #7, PR #8 (run 2, §9).
-- [ ] Remaining accessibility findings: `eyes-on-hawkeye` issue #10 (untriaged).
-- [ ] Apply the run 2 lessons (§9): size rules at Triage, state-transition checks (slice 1, §10), a run record that captures cost (slice 2).
-- [x] Slice 1 built and merged: `apiary` PR #1 (merge commit `9d9764b`); deferred findings in `apiary` issue #3.
-- [x] `eyes-on-hawkeye` PR #11 merged and the live check run (§10.3).
-- [x] Slice 0: ruleset on `apiary` `main` applied.
-- [~] Bind approvals to the issue's content: rules and the `ready` check done in slice 4 (§10.6); Build must enforce them for `plan-approved` in slice 6.
-- [ ] The owner sets GitHub notifications for new issues in `eyes-on-hawkeye` (D19).
-- [ ] Set the Triage graduation thresholds (§2.2) once there is agreement data.
-- [x] Pick a naming theme: Apiary (D5, §8).
-- [x] Choose the project name: Apiary (D5, §8.3).
-- [x] Quick collision check for "Apiary" (§8.3). Owner decided collisions don't matter for an internal tool.
-- [x] Rename the folder to `apiary`, git init, and publish a private repo with README and CLAUDE.md.
+*Reset 2026-12-15 for the MVP candidate. The finished items are summarised in 6.1; everything still open is in 6.2. Friction found while working real issues goes into §9 (run retrospectives) first and into 6.2 once it is a decided to-do.*
+
+### 6.1 Done
+
+- **Research and design:** sources folded into §1 and SOURCE-NOTES.md; a spec card per station (§2); tooling, labels and board (§3); naming (D5, §8); decisions D1 to D29.
+- **Hive 1, `eyes-on-hawkeye`:** audited and profiled (D18, `hives/eyes-on-hawkeye.md`); gates landed (CI, `main` ruleset, `CLAUDE.md` split, `init.sh`, PDF hash check, smoke test, daily monitor, axe-core accessibility check); issue forms, labels and the Projects board with the owner's views.
+- **Hand runs** (§9): issue #4 (PR #5), issue #7 (PR #8), accessibility cleanup #10 (PR #37).
+- **Factory code, slices 0 to 6 (§10):** `main` ruleset on `apiary`; gatekeeper; run record; triage, plan, review and build workers; approvals bound to the text they covered (D25); merged-on-close (D28). All installed in Hawkeye, pinned by commit, and checked live, including the reviewer's not-green and cut-off paths.
+- **First full run** (§10.8): Hawkeye issue #43, a "Published <date>" footer, from issue form to production in about fourteen minutes of wall-clock time (most of it waiting on gates), for about $0.18 of factory spend.
+
+### 6.2 To do
+
+*Owner means a person has to do it; Claude means it can be built or checked in a slice.*
+
+**Not yet seen live (unit tests only):**
+- [ ] A `merged` close that comes from a real merge, and the wait for GitHub to link the pull request late (§10.3). The manual close of issue #43 was the only live check.
+- [ ] Plan's 500-character text limit with a genuinely long step (raised from 240 in PR #13).
+- [ ] A rejected same-named bot (§10.3).
+- [ ] The reviewer's own rule that a cut-off diff can never be a plain `approve`. Live, the worker obeyed the prompt first, so the rule never decided anything (§10.7).
+- [ ] The `needs-info`, `needs-spec` and `blocked` paths with real issues (these notes record no live check of them).
+
+**Gaps in what the workers can check:**
+- [ ] Build cannot run the site build or the accessibility check: Hawkeye's workflow allows only three Python check scripts, so the worker reports "not run" and CI is the first real check. Decide whether to allow a safe build command, or add an evaluator that runs the app (§2.5).
+- [ ] The reviewer reads the diff and the default branch, not the changed tree, so it cannot search for callers of new code; GitHub also omits the patch of a very large file (seen at 37 KB). Options: fetch the changed files' contents through the API, within caps.
+- [ ] Plan: revision cycles (§2.3 allows two) and a lint that acceptance items are testable (it only checks they exist); per-hive caps on subscription use (§10.6).
+- [ ] Build is one pass: no tests-first split, no retry on a failing check, no fix loop back from Verify (§10.8).
+- [ ] Check that each new test fails before the change and passes after (§10.7, §2.5).
+- [ ] Each review run posts a new comment; old ones are not minimized (§10.7).
+
+**Process friction seen in the first full run:**
+- [ ] A person must click "Approve workflows to run" on every Build pull request before CI starts (D29). It is deliberate, but it is a wait; revisit only with a different trust story (a separate identity or an App token), not by loosening the check.
+- [ ] A transient CI failure (the browser install in Hawkeye hit a 403 from a third-party apt repository). Retry or cache that step in the hive.
+- [ ] Five manual gates per task (`ready`, `plan-approved`, the approval click, marking the draft ready, merge). Track which a person always rubber-stamps, then use D7's graduation idea for the first.
+- [ ] Nothing applies `monitoring` or `reverted`: Deploy and Monitoring stay the hive's own workflows (§2.7, §2.9) and the `monitoring` label has no producer.
+
+**Factory health and cost:**
+- [ ] Set the Triage graduation thresholds (§2.2) once there is agreement data (needs a few more triaged issues, with the board's "Triage agreed" field filled).
+- [ ] Q: monthly token budget ceiling (§5); costs today are estimates covered by the subscription (D17).
+- [ ] Owner: confirm the board's auto-add rule is on (§3), and set GitHub notifications for new issues in `eyes-on-hawkeye` (D19).
+- [ ] Independent review of the final gatekeeper commit was skipped by the owner's choice (§10.3); consider one now that it has grown (bot logins, settle wait, merged-on-close).
+
+**Hives:**
+- [ ] Finish `hives/eyes-on-hawkeye.md` §11: an external-link check (R3, workflows), and a note about self-hosting Lunr.
+- [ ] The onboarding script (labels, forms, caller workflows, config, ruleset), written when the second hive joins (§10.2). Whether The Wire follows is open (§5).
+- [ ] The hive's Spanish strings written by the factory stay machine-made and unreviewed; a person sets `es_reviewed` (never the factory).
+
+**Post-MVP candidates:**
+- [ ] API key with a spend cap instead of the subscription token (D17); GitHub Pro for rulesets on private hives (D16); a separate agent sandbox with a credential proxy and egress allowlist (§3).
+- [ ] A distinct bot identity for the factory (D15) instead of `github-actions[bot]`; with it the gatekeeper could tell the factory from the owner's token.
+- [ ] Make `apiary/review` a required check, only after its manipulation limit is revisited (§10.7).
+- [ ] The admin UI (§4) and the run viewer, cost drill-down, health metrics and kill switch it would add (§3).
+- [ ] Detection sources beyond issue forms (the city-page watcher, overview-staleness, link rot; §2.1, Hawkeye profile §5), Refinement (§2.8) and the metrics roll-up (§10.4).
+- [ ] Alerts: a push channel for urgent alerts, a dead-man switch for a silent monitor, auto-close on recovery (D19).
+- [ ] Trademark and registrar lookups for the name if it ever leaves personal or internal use (§8.3).
 
 ---
 
@@ -584,6 +608,23 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 7. **State transitions need enforcement.** A mislabel nearly started Build on the wrong gate: reject `awaiting-approval` with no PR, and `building` without a human-applied `plan-approved`.
 8. **Authoritative checks belong in CI.** Long local runs on the developer machine stalled and produced false failures; CI settled them. A background hang in the author's own test code (a blocking spawn) was also only found by running it.
 
+### Run 3: `eyes-on-hawkeye` issue #43, a "Published <date>" footer (PR #44), the first run through the factory
+
+**What happened** (UTC, 2026-12-15; the owner applied every human gate)
+- **Triage** (20:31, $0.004): R2, size S, the three right files, a testable definition of done; it also noted that the new Spanish string stays unreviewed. Accepted as proposed (the owner applied `ready` without editing the issue).
+- **Plan** (20:34, $0.06): three files, a rollback, risks (the date changes every build; the time zone near midnight). Its steps and two "write the tests first" items assumed it could run Jekyll and the accessibility check, which Build cannot.
+- **Build** (20:36, $0.07, 10 turns): a draft pull request with exactly the planned files; its notes said plainly what it could not run. CI at the first attempt failed in the browser install (a 403 from a third-party apt repository); the rerun passed with 52 audits and zero violations. I built the branch locally and read the footer on all 124 pages in both languages.
+- **Review** (20:44, $0.05): approve, one nit, status `success`. Merged 20:45, deployed, the live pages showed the line. The issue was left carrying `apiary:verifying` (fixed afterwards, D28).
+- **Total:** about $0.18 and fourteen minutes, five human actions.
+
+**Lessons that change the design**
+1. **A finished issue needs an owner of its last label.** Nothing applied `merged`; the gatekeeper now does (D28).
+2. **The plan should match what Build can run.** Plan and Build disagree about which commands exist; either the plan prompt learns the hive's allowed commands or Build's list grows (6.2).
+3. **A clean worker report is not a verified change.** Every acceptance item about rendering was "not built" until CI and a local build read the output. The evaluator (§2.5) would do that step.
+4. **CI flakes cost a human round trip.** The only failure of the run was an unrelated package server outage, and fixing it still needed someone to notice and rerun it.
+5. **The five gates were each one small action,** so the cost of the human-in-the-loop design is mostly waiting, not effort.
+
+
 ---
 
 ## 10. Automation
@@ -601,6 +642,8 @@ Use these terms in docs, code identifiers, the admin UI and agent prompts where 
 | 4 | Plan agent (§10.6) | Yes | Also read-only |
 | 5 | Reviewer agent (§10.7) | Yes | Read-only, and the most valuable step in the hand runs |
 | 6 | Build agent (§10.8) | Yes | Writes code, so it comes last |
+
+**Status (2026-12-15): slices 0 to 6 are built, installed in `eyes-on-hawkeye` and live-checked.** After them came two small fixes found by use: the merged-on-close step in the gatekeeper (D28, §10.3) and removing Build's CI dispatch (D29, §10.8). The first full run, issue to production, is recorded in §10.8.
 
 ### 10.2 How factory code reaches other repos (D22)
 
@@ -652,8 +695,8 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 
 **Limits.**
 - It corrects after the fact (a wrong label is visible briefly). It cannot tell an interactive Claude session using the owner's token from the owner: it catches mistakes, not impersonation, until automated runs have their own identity (D15).
-- **Labels applied with a workflow's default token start no run**, so they are not checked until another label event. **Anything that acts on a state must replay the history itself, not trust the label** (Build's claim check, slice 6). Revisit when factory workflows apply labels (slice 3).
-- **An approval is bound to the issue's text only where it is checked (D25, §10.6).** The rules exist and the plan worker enforces them for `ready`; Build must enforce them for `plan-approved` before it starts, and **that wiring is required in slice 6**.
+- **Labels applied with a workflow's default token start no run**, so they are not checked until another label event. **Anything that acts on a state must replay the history itself, not trust the label** (Build's claim check does; settled in the findings below).
+- **An approval is bound to the issue's text only where it is checked (D25, §10.6).** The rules exist and the plan worker enforces them for `ready`; Build enforces them for `plan-approved` before it starts (slice 6, live-checked).
 - A pull request from a fork never counts, even after a maintainer merges it.
 - The late-removal comment depends on the one triggering run; if GitHub replaces a queued run with a newer one, the comment is not posted (the labels are still correct).
 - History is judged against today's pull request links and approver list: unlinking a pull request, or changing an approver's login, can move an issue back.
@@ -661,9 +704,9 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 
 **Deferred findings from the first review (issue #3), settled 2026-12:** bot/user conflation and the CI `checkout` pin are fixed; the mismatch failure now says what to do. A label set at creation does leave a history event (checked on five Hawkeye issues, 1–2 s after creation), so the fallback stays and nothing more is needed. DECISION: factory-applied labels starting no gatekeeper run is accepted, because every worker that writes labels re-checks the issue just before writing and every consumer replays the history. DECISION: judging history against today's pull request links and approver list is accepted (first limit above).
 
-Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14): triage, `ready` and plan all passed at apiary `be2ff72`; the factory's `github-actions[bot]` labels were kept, and Plan produced its plan from a `ready` approval while the gatekeeper was removing `triaged`. Not exercised live: Build at this commit, and a rejected same-named bot (unit tests only).
+Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14): triage, `ready` and plan all passed at apiary `be2ff72`; the factory's `github-actions[bot]` labels were kept, and Plan produced its plan from a `ready` approval while the gatekeeper was removing `triaged`. Build then ran at this pin on the first full run (§10.8). Not exercised live: a rejected same-named bot (unit tests only).
 
-**Files (planned).** `apiary`: `actions/gatekeeper/` (`action.yml`, `rules.py`, `gatekeeper.py`), `tests/`, a CI workflow. Hive: `.github/workflows/apiary-gatekeeper.yml`, `.apiary/hive.json`, and both added to its protected files.
+**Files.** `apiary`: `actions/gatekeeper/` (`action.yml`, `rules.py`, `gatekeeper.py`), `tests/`, a CI workflow. Hive: `.github/workflows/apiary-gatekeeper.yml`, `.apiary/hive.json`, and both added to its protected files.
 
 **Definition of done**
 - [x] Slice 0: `apiary` `main` has a ruleset (pull request and CI check required; owner bypass kept, so docs can still be committed directly while code goes through PRs by convention) and `CLAUDE.md` no longer says planning only. *(Applied 2026-12-04 with the owner's approval, copying Hawkeye's; branch auto-delete on.)*
@@ -782,7 +825,7 @@ Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14):
 
 **What it posts.** One comment (marker names the run and the commit it reviewed) and a commit status `apiary/review` on that commit (`success` only for a plain approve, `pending` for approve-with-changes, `failure` for request-changes, so green always means "the worker found nothing"), so an early merge is a conscious bypass (run 2 lesson). Nothing else: it does not approve, label, push or merge. A review of an older commit is discarded if the pull request moved while the worker ran. The run is recorded on the pull request (station `review`); the board is not written (its totals are per issue).
 
-**Not here.** The evaluator that runs the app (§2.5), checking that each new test fails before and passes after, automatic fix loops back to Build (slice 6), voting across several passes, and a ruleset that requires the status.
+**Not here.** The evaluator that runs the app (§2.5), checking that each new test fails before and passes after, automatic fix loops back to Build (not in Build's first cut either, §10.8; listed in §6.2), voting across several passes, and a ruleset that requires the status.
 
 **Known limits.** The status is advice from a worker that reads untrusted text: a manipulated worker can always answer `approve` with no findings and get `success`, because the rules only stop a verdict from being better than its findings. **Do not make `apiary/review` a required check** until that is revisited. Every new run on a pushed commit posts a new comment; old ones are not minimized. As triage and plan (the checkout's `CLAUDE.md` is loaded; the token is visible to the worker's process; cost is an estimate). The worker sees patches, not the whole new files; GitHub omits patches for very large or binary files, and the comment says so.
 
@@ -826,5 +869,5 @@ Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14):
 - [x] Hawkeye install (PR #27, plus the repo setting that lets Actions create pull requests) and live check on throwaway issue #28 (2026-12-09): triage ready (R0), plan (first attempt discarded because one `approach` step was over 240 characters; re-applying `ready` gave a valid plan), the owner applied `plan-approved`, and Build ran in 26 s (agent) and 21 s (post), about $0.04: a draft pull request (#29, closed after the check) with exactly the one planned line in `README.md`, authored by `github-actions[bot]`, `Closes #28`, the worker's acceptance evidence marked as its own words (it honestly said it could not run `git diff`), labels `plan-approved` to `building` to `verifying`, a `build` run record on the issue, and CI dispatched on the branch (the `checks` job passed on the head commit). Observations: a `pull_request` CI run for the bot's first push waits in `action_required` (first-time contributor approval) and the dispatched run's `checks` is the one that ran; the pull request's merge box showed no checks listed even though the commit has a passing `checks` run, so check that a required `checks` status is satisfied before relying on it; the reviewer (slice 5) skips drafts, so it runs once a person marks the pull request ready; the plan worker's strict length limits discard a whole plan for one long step (fixed afterwards: plan text items may now be 500 characters, and the build worker's echo of an acceptance item follows the same limit).
 - A second build check (issue #31, 2026-12-11) found a race: Build starts on the approval itself, and read the issue 10 s before the gatekeeper removed `apiary:planned`, so it skipped. Eligibility now waits (up to 20 short tries) for that label to go.
 - Merge box check (PR #33 on issue #31, 2026-12-14, closed after): with the label wait, Build succeeded and the reviewer approved once the draft was marked ready. The **dispatched CI run does not satisfy the required `checks`**: GitHub did not list it on the pull request. The pull request's own run waits in `action_required` until a person clicks "Approve workflows to run"; after that `checks` passed on the pull request and only the required review was missing. DECISION: the dispatch is removed and the approval click is the normal way CI starts.
-- **First full run, issue to production (2026-12-15, Hawkeye issue #43, PR #44).** A real feature (a "Published <date>" footer line, English and Spanish), written as an issue form: triage (R2, size S, the three right files, $0.01), `ready` by the owner, plan (R2, three files, $0.06), `plan-approved` by the owner, Build (10 turns, $0.07, 20 s, draft PR #44 with exactly the planned files; the worker said honestly it could not run Jekyll or the accessibility check), the owner read the diff and approved the workflow run, CI `checks` passed (52 audits, zero violations; the first attempt failed only because Microsoft's apt repository returned 403 during the browser install, and a rerun of the failed job passed), the owner marked it ready, the reviewer approved with one nit (status `success`), the owner merged, the deploy succeeded and the live site showed the line on the English and Spanish pages. Total factory spend about $0.15. Observations: nothing applies `apiary:merged` (or closes the loop on labels), so the closed issue still carries `apiary:verifying`; the reviewer cannot run the build, so its "not checked" list repeats the worker's; each manual gate (`ready`, `plan-approved`, the CI approval click, marking ready, merge) was one human action.
+- **First full run, issue to production (2026-12-15, Hawkeye issue #43, PR #44).** A real feature (a "Published <date>" footer line, English and Spanish), written as an issue form: triage (R2, size S, the three right files, $0.004), `ready` by the owner, plan (R2, three files, $0.06), `plan-approved` by the owner, Build (10 turns, $0.07, 20 s, draft PR #44 with exactly the planned files; the worker said honestly it could not run Jekyll or the accessibility check), the owner read the diff and approved the workflow run, CI `checks` passed (52 audits, zero violations; the first attempt failed only because Microsoft's apt repository returned 403 during the browser install, and a rerun of the failed job passed), the owner marked it ready, the reviewer approved with one nit (status `success`), the owner merged, the deploy succeeded and the live site showed the line on the English and Spanish pages. Total factory spend about $0.18 (triage $0.004, plan $0.06, build $0.07, review $0.05), and about fourteen minutes from the issue to the merge. Observations: nothing applies `apiary:merged` (or closes the loop on labels), so the closed issue still carries `apiary:verifying`; the reviewer cannot run the build, so its "not checked" list repeats the worker's; each manual gate (`ready`, `plan-approved`, the CI approval click, marking ready, merge) was one human action.
 - **`merged` applied on close, live (2026-12-15, Apiary PR #17, Hawkeye pin PR #45, checked on the finished issue #43 by reopening and closing it).** Closed as not planned: the gatekeeper ran and changed nothing (`apiary:verifying` stayed). Closed as completed with merged PR #44 linked: it added `apiary:merged` and removed `apiary:verifying` in one run. Not yet seen live: the wait for a late pull request link (unit tests only), and a close that arrives from a real merge rather than a manual close.

@@ -2,7 +2,7 @@
 
 Posts a factory run's record on its issue and writes the issue's totals (Cost, Runs, Run link) to the project board. Format, trust and limits: [PLAN.md section 10.4](../../PLAN.md).
 
-Nothing calls this until the first agent runs (slice 3). The agent's workflow writes a record file, then calls the action.
+The triage, plan, review and build workers call this after each run: the worker's workflow writes a record file, then calls the action.
 
 ## Use
 
