@@ -661,6 +661,8 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 
 **Deferred findings from the first review (issue #3), settled 2026-12:** bot/user conflation and the CI `checkout` pin are fixed; the mismatch failure now says what to do. A label set at creation does leave a history event (checked on five Hawkeye issues, 1–2 s after creation), so the fallback stays and nothing more is needed. DECISION: factory-applied labels starting no gatekeeper run is accepted, because every worker that writes labels re-checks the issue just before writing and every consumer replays the history. DECISION: judging history against today's pull request links and approver list is accepted (first limit above).
 
+Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14): triage, `ready` and plan all passed at apiary `be2ff72`; the factory's `github-actions[bot]` labels were kept, and Plan produced its plan from a `ready` approval while the gatekeeper was removing `triaged`. Not exercised live: Build at this commit, and a rejected same-named bot (unit tests only).
+
 **Files (planned).** `apiary`: `actions/gatekeeper/` (`action.yml`, `rules.py`, `gatekeeper.py`), `tests/`, a CI workflow. Hive: `.github/workflows/apiary-gatekeeper.yml`, `.apiary/hive.json`, and both added to its protected files.
 
 **Definition of done**
