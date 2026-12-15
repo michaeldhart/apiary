@@ -21,7 +21,7 @@ Write a bot with its `[bot]` suffix, as above: a name without it means a person 
 name: Apiary gatekeeper
 on:
   issues:
-    types: [opened, labeled, unlabeled]
+    types: [opened, labeled, unlabeled, closed]
 permissions:
   contents: read
   issues: write
@@ -38,6 +38,8 @@ jobs:
         with:
           switch: ${{ vars.APIARY_GATEKEEPER }}
 ```
+
+   `closed` is what lets it mark an issue `apiary:merged` when a merged pull request closes it. A hive that leaves it out still works, but a finished issue keeps its last state label.
 
 3. Add both files to the hive's protected files (changing them is risk tier `R3`).
 

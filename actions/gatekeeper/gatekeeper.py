@@ -127,6 +127,23 @@ def read_pull_requests(github, repo, number):
         after = page["pageInfo"]["endCursor"]
 
 
+COMPLETED_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) { state stateReason }
+  }
+}
+"""
+
+
+def read_completed(github, repo, number):
+    """Whether the issue is closed as completed, which is how a merged pull request closes it."""
+    owner, name = repo.split("/", 1)
+    data = github.graphql(COMPLETED_QUERY, {"owner": owner, "name": name, "number": number})
+    issue = data["repository"]["issue"]
+    return issue["state"] == "CLOSED" and issue["stateReason"] == "COMPLETED"
+
+
 def actor_login(actor):
     """The login as REST writes it. GraphQL leaves "[bot]" off a bot's, which could then pass for a person's."""
     actor = actor or {}
@@ -200,6 +217,20 @@ def removal_note(event, result, events, config):
     return None
 
 
+def finish(github, repo, number, result, prs, attempts, wait, log):
+    """Move an issue that a merged pull request closed to `merged`; see rules.finish_if_merged."""
+    if result.state not in rules.ALLOWED_FROM["merged"]:
+        return result
+    completed = read_completed(github, repo, number)
+    for attempt in range(1, attempts):
+        if not rules.awaiting_merge_record(result, completed, prs):
+            break
+        log(f"The issue is closed but no merged pull request shows yet (attempt {attempt} of {attempts - 1}).")
+        time.sleep(wait)
+        prs = read_pull_requests(github, repo, number)
+    return rules.finish_if_merged(result, completed, prs)
+
+
 def run(github, repo, number, switch="", event=None, attempts=4, wait=3.0, log=print):
     if switch.strip().lower() == "off":
         log("Gatekeeper is switched off (APIARY_GATEKEEPER=off). Nothing changed.")
@@ -225,6 +256,7 @@ def run(github, repo, number, switch="", event=None, attempts=4, wait=3.0, log=p
     if voided:
         log(f"::error::Apiary gatekeeper changed nothing on issue #{number}: {voided}")
         return 1
+    result = finish(github, repo, number, result, prs, attempts, wait, log)
     note = removal_note(event, result, events, config)
     changes = rules.changes_for(result, labels)
     log(f"Issue #{number}: state is {result.state or 'none'}.")

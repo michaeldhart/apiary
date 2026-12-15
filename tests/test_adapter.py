@@ -43,8 +43,9 @@ def pr_page(prs, more=False, cursor=None):
 
 
 class FakeGitHub:
-    def __init__(self, pages, config=GOOD_CONFIG, delete_missing=False, prs=None):
+    def __init__(self, pages, config=GOOD_CONFIG, delete_missing=False, prs=None, completed=False):
         self.pages, self.config, self.delete_missing = list(pages), config, delete_missing
+        self.completed, self.completed_reads = completed, 0
         self.pr_pages = list(prs or [pr_page([])])
         self.writes, self.queries, self.pr_queries, self.query_text = [], [], [], []
 
@@ -63,6 +64,12 @@ class FakeGitHub:
 
     def graphql(self, query, variables):
         self.query_text.append(query)
+        if "stateReason" in query:
+            self.completed_reads += 1
+            closed = ("CLOSED", "COMPLETED") if self.completed else ("OPEN", None)
+            if self.completed == "not planned":
+                closed = ("CLOSED", "NOT_PLANNED")
+            return {"repository": {"issue": {"state": closed[0], "stateReason": closed[1]}}}
         if "closedByPullRequestsReferences" in query:
             self.pr_queries.append(variables)
             return self.pr_pages.pop(0) if len(self.pr_pages) > 1 else self.pr_pages[0]
@@ -103,6 +110,102 @@ def settled(events_page):
 
 
 VERIFYING = settled(VERIFYING)
+
+
+# Open while `verifying` was applied (10:06), merged half a minute later.
+MERGED = pr(created="2026-01-01T09:30:00Z", closed="2026-01-01T10:06:30Z", merged="2026-01-01T10:06:30Z")
+UNMERGED = pr(created="2026-01-01T09:30:00Z", closed="2026-01-01T10:06:30Z")
+
+
+def after_merge_page(labels, extra=()):
+    """The verifying page, as it reads after the merge closed the issue."""
+    nodes = list(VERIFYING["repository"]["issue"]["timelineItems"]["nodes"]) + list(extra)
+    return page(nodes, labels)
+
+
+class MergeClosesTheIssue(unittest.TestCase):
+    def test_a_merged_pull_request_that_closed_the_issue_moves_it_to_merged(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([MERGED])], completed=True)
+        self.assertEqual(run(fake)[0], 0)
+        self.assertEqual(fake.writes, [
+            ("POST", "/repos/owner/hive/issues/5/labels", {"labels": ["apiary:merged"]}),
+            ("DELETE", "/repos/owner/hive/issues/5/labels/apiary%3Averifying", None),
+        ])
+
+    def test_an_issue_still_open_is_left_alone(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([MERGED])], completed=False)
+        run(fake)
+        self.assertEqual(fake.writes, [])
+
+    def test_an_issue_closed_as_not_planned_is_left_alone(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([MERGED])], completed="not planned")
+        run(fake)
+        self.assertEqual(fake.writes, [])
+
+    def test_a_pull_request_that_was_closed_without_merging_is_not_enough(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([UNMERGED])], completed=True)
+        run(fake, attempts=2)
+        self.assertEqual(fake.writes, [])
+
+    def test_a_merged_pull_request_from_a_fork_does_not_count(self):
+        fork = pr(fork=True, merged="2026-01-01T10:06:30Z")
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([UNMERGED, fork])], completed=True)
+        run(fake, attempts=2)
+        self.assertEqual(fake.writes, [])
+
+    def test_a_merged_pull_request_from_another_repository_does_not_count(self):
+        other = pr(repo="someone/else", merged="2026-01-01T10:06:30Z")
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([UNMERGED, other])], completed=True)
+        run(fake, attempts=2)
+        self.assertEqual(fake.writes, [])
+
+    def test_it_waits_for_the_pull_request_link_to_show(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([UNMERGED]), pr_page([MERGED])], completed=True)
+        code, out = run(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(fake.pr_queries), 2)
+        self.assertEqual([m for m, _, _ in fake.writes], ["POST", "DELETE"])
+        self.assertIn("no merged pull request shows yet", out)
+
+    def test_it_stops_waiting_when_the_link_never_shows(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([UNMERGED])], completed=True)
+        code, _ = run(fake, attempts=4)
+        self.assertEqual((code, fake.writes), (0, []))
+        self.assertEqual(len(fake.pr_queries), 4)  # the first read, then three waits
+
+    def test_it_does_not_wait_when_the_issue_is_open(self):
+        fake = FakeGitHub([VERIFYING], prs=[pr_page([UNMERGED])], completed=False)
+        run(fake)
+        self.assertEqual(len(fake.pr_queries), 1)
+
+    def test_blocked_stays_blocked(self):
+        blocked = after_merge_page(["apiary:blocked"], [event(8, "apiary:blocked"),
+                                                         event(8, "apiary:verifying", "github-actions", added=False)])
+        fake = FakeGitHub([blocked], prs=[pr_page([MERGED])], completed=True)
+        run(fake)
+        self.assertEqual(fake.writes, [])
+
+    def test_running_again_after_the_label_was_applied_changes_nothing(self):
+        done = after_merge_page(["apiary:merged"], [event(9, "apiary:merged", "github-actions[bot]"),
+                                                     event(9, "apiary:verifying", "github-actions[bot]", added=False)])
+        fake = FakeGitHub([done], prs=[pr_page([MERGED])], completed=True)
+        run(fake)
+        self.assertEqual(fake.writes, [])
+        self.assertEqual(fake.completed_reads, 0)  # a merged issue needs no second look
+
+    def test_an_issue_before_the_pull_request_stage_is_not_asked_about(self):
+        fake = FakeGitHub([page([event(0, "apiary:detected"), event(1, "apiary:triaged")],
+                                ["apiary:triaged"])], prs=[pr_page([MERGED])], completed=True)
+        run(fake)
+        self.assertEqual((fake.writes, fake.completed_reads), ([], 0))
+
+    def test_the_gate_check_still_comes_first(self):
+        """A voided gate leaves the labels alone; closing the issue must not get around that."""
+        tampered = page(VERIFYING["repository"]["issue"]["timelineItems"]["nodes"], ["apiary:verifying"],
+                        ready="2026-01-01T10:30:00Z")
+        fake = FakeGitHub([tampered], prs=[pr_page([MERGED])], completed=True)
+        self.assertEqual(run(fake)[0], 1)
+        self.assertEqual(fake.writes, [])
 
 
 class Run(unittest.TestCase):

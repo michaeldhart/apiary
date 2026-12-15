@@ -200,6 +200,32 @@ def replay(events: Sequence[Event], prs: Sequence[PullRequest], config: Config,
     return result
 
 
+def has_merged_pull_request(prs: Sequence[PullRequest]) -> bool:
+    return any(p.merged for p in prs)
+
+
+def awaiting_merge_record(result: Result, completed: bool, prs: Sequence[PullRequest]) -> bool:
+    """The issue was closed as completed, but no merged pull request shows yet.
+
+    GitHub closes the issue and links the pull request at about the same moment, so the link can
+    trail the close by a few seconds. The adapter waits a little before it concludes there is none.
+    """
+    return completed and result.state in ALLOWED_FROM["merged"] and not has_merged_pull_request(prs)
+
+
+def finish_if_merged(result: Result, completed: bool, prs: Sequence[PullRequest]) -> Result:
+    """An issue closed as completed by a merged pull request of the hive is `merged`.
+
+    Nothing else applies this state: the merge is a person's act, and the gatekeeper is the one
+    place that already reads the evidence. It never overrides `blocked`, an issue closed without a
+    merge, or one that has not reached a pull request yet.
+    """
+    if completed and result.state in ALLOWED_FROM["merged"] and has_merged_pull_request(prs):
+        result.state = "merged"
+        result.passed.add("merged")
+    return result
+
+
 def ineffective_withdrawal(result: Result, events: Sequence[Event], state: str, actor: str,
                            config: Config) -> bool:
     """An approver removed a gate label after the issue had moved on, which withdraws nothing."""

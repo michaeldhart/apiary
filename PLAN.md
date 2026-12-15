@@ -617,7 +617,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 
 **Goal.** A hive issue always has exactly one valid state label, and human gates can only be passed by a human.
 
-**How it decides.** On every `issues` event (opened, labeled, unlabeled) it reads the issue's whole label timeline, **replays** it through the rules, and makes the labels match the result. Replaying (not reacting to one event) makes it safe against missed, reordered or concurrent events and safe to run twice; its own corrections replay as no-ops. Before acting it checks that the history explains the issue's current labels (GitHub's history can lag by a moment); if it never does, it changes nothing and the run fails. It acts only on the issue that received an event, **open or closed** (`merged` is applied after the merge has already closed the issue); nothing is rewritten in bulk.
+**How it decides.** On every `issues` event (opened, labeled, unlabeled, closed) it reads the issue's whole label timeline, **replays** it through the rules, and makes the labels match the result. Replaying (not reacting to one event) makes it safe against missed, reordered or concurrent events and safe to run twice; its own corrections replay as no-ops. Before acting it checks that the history explains the issue's current labels (GitHub's history can lag by a moment); if it never does, it changes nothing and the run fails. It acts only on the issue that received an event, **open or closed**; nothing is rewritten in bulk. It is also the one place that applies `merged`: when the issue is closed as completed (which is how a merged pull request closes it), is in `building`, `verifying` or `awaiting-approval`, and a merged pull request from the hive's own branches closes it, the state becomes `merged` and the old label comes off. GitHub can link the pull request a few seconds after the close, so it re-reads a few times before concluding there is none. An issue closed as not planned, `blocked`, or closed with no merged pull request is left alone.
 
 **Who.** *Approver* = a login listed in `.apiary/hive.json`. *Factory or approver* = an approver, or the factory's automation identity (in hand runs, the owner's token).
 
@@ -632,7 +632,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 | `building` | `plan-approved`, or `verifying` (fix loop) | factory or approver | |
 | `verifying` | `building` | factory or approver | an open PR from the hive's own branches that closes the issue |
 | `awaiting-approval` | `verifying` | factory or approver | an open PR from the hive's own branches that closes the issue |
-| `merged` | `building`, `verifying`, `awaiting-approval` | factory or approver | a merged PR from the hive's own branches that closes the issue |
+| `merged` | `building`, `verifying`, `awaiting-approval` | factory or approver; the gatekeeper applies it itself when the issue closes | a merged PR from the hive's own branches that closes the issue |
 | `monitoring` | `merged` | factory or approver | |
 | `reverted` | `merged`, `monitoring` | factory or approver | |
 | `blocked` | any state | factory or approver | |
