@@ -360,8 +360,13 @@ def same_run(body: str, run_url: str) -> bool:
     return body.startswith(start) and body[len(start):].startswith((" -->", "/attempts/"))
 
 
+def one_line(text: str) -> str:
+    """A worker's words for a title or commit subject: no line breaks, and nothing that closes another issue."""
+    return " ".join(text.replace("#", "").split())
+
+
 def pr_title(number: int, answer: Answer) -> str:
-    title = f"Build #{number}: {answer.summary}"
+    title = f"Build #{number}: {one_line(answer.summary)}"
     return title if len(title) <= 120 else title[:117] + "..."
 
 

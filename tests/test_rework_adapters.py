@@ -29,6 +29,7 @@ class Fake(FakeGitHub):
         self.command = command or comment(COMMAND, user="owner", created=ASKED)
         self.command.setdefault("issue_url", f"https://api.github.com/repos/{REPO}/issues/12")
         self.talk, self.lines, self.changed, self.queries = list(talk), list(lines), changed, []
+        self.head_message = "first build"
         self.pull = {"state": "open", "draft": draft, "node_id": "PR_x", "created_at": OPENED,
                      "user": {"login": "github-actions[bot]"},
                      "head": {"ref": BRANCH, "sha": head, "repo": {"full_name": REPO}},
@@ -44,6 +45,8 @@ class Fake(FakeGitHub):
             return self.lines
         if method == "GET" and path.endswith("/pulls/12"):
             return self.pull
+        if method == "GET" and "/commits/" in path:
+            return {"commit": {"message": self.head_message}}
         if method == "GET" and "/compare/" in path:
             return {"files": [{"filename": f} for f in self.changed]}
         return super().request(method, path, body, allow)
@@ -116,12 +119,29 @@ class Eligibility(unittest.TestCase):
         fake = Fake(self.HEAD, labels=("apiary:plan-approved",), history=HISTORY, prs=[])
         self.assertIn("not apiary:verifying", self.why(fake))
 
-    def test_line_comments_count_from_the_last_rework(self):
+    def test_line_comments_count_from_the_last_command_carried_out(self):
         line = {**comment("too wide", user="owner", created="2026-01-01T10:30:00Z"), "path": "a.js", "line": 3}
         fake = Fake(self.HEAD, command=comment("/apiary rework", user="owner", created=ASKED), lines=[line])
         self.assertIsNone(self.why(fake))
-        fake.talk = [comment(rework.marker(1, "u"), created="2026-01-01T10:45:00Z")]
+        earlier = {**comment("/apiary rework", user="owner", created="2026-01-01T10:20:00Z"), "id": 1}
+        fake.talk = [earlier, comment(rework.marker(1, "u"), created="2026-01-01T10:45:00Z")]
+        self.assertIsNone(self.why(fake))   # written while rework 1 ran, so still unread
+        earlier["created_at"] = "2026-01-01T10:40:00Z"
         self.assertIn("no feedback", self.why(fake))
+
+    def test_a_retry_after_the_push_still_sees_the_line_notes(self):
+        line = {**comment("too wide", user="owner", created="2026-01-01T10:30:00Z"), "path": "a.js", "line": 3}
+        own = {**comment("/apiary rework", user="owner", created=ASKED), "id": 99}
+        fake = Fake(self.HEAD, command=own, lines=[line], talk=[own, comment(rework.marker(99, "u"), created="2026-01-01T11:05:00Z")])
+        config = rework_reader.gatekeeper.load_config(fake, REPO)
+        why, details = rework_reader.eligibility(fake, REPO, 12, 99, config, pushed=True, wait=0)
+        self.assertIsNone(why)
+        self.assertEqual(len(details["notes"]), 1)
+
+    def test_a_command_whose_commit_is_on_the_branch_is_not_repeated(self):
+        fake = Fake(self.HEAD)
+        fake.head_message = "Rework #5: x\n\nApiary-Rework-Command: 99"
+        self.assertIn("already on the branch", self.why(fake))
 
 
 class Check(unittest.TestCase):
@@ -162,7 +182,7 @@ class Poster(unittest.TestCase):
         self.assertEqual(c.origin_show(BRANCH, "README.md"), "hello\nagain\n")
         self.assertEqual(fake.queries, [{"id": "PR_x"}])
         self.assertEqual(fake.labels_added(), ["apiary:building", "apiary:verifying"])
-        self.assertEqual(fake.labels_removed(), ["apiary:verifying", "apiary:building"])
+        self.assertEqual(fake.labels_removed(), ["apiary:building", "apiary:verifying", "apiary:verifying", "apiary:building"])
         self.assertTrue(any(b.startswith(rework.marker(99, RUN)) for b in fake.posted()))
 
     def test_a_file_the_approver_did_not_add_stops_it_and_changes_nothing(self):
@@ -171,7 +191,7 @@ class Poster(unittest.TestCase):
         self.assertEqual(self.go(fake, c), 0)
         self.assertEqual(self.head(c), c.base)
         self.assertEqual((fake.labels_added(), fake.labels_removed(), fake.queries), ([], [], []))
-        self.assertTrue(any("nothing was pushed" in b and "README.md" in b for b in fake.posted()))
+        self.assertTrue(any("nothing new was pushed" in b and "README.md" in b for b in fake.posted()))
 
     def test_a_branch_that_moved_is_not_written_over(self):
         c = checkout(self)
@@ -211,6 +231,32 @@ class Poster(unittest.TestCase):
         stranger = Fake(c.base, command=comment(COMMAND, user="stranger", created=ASKED))
         self.go(stranger, c, edit=None, refusal="only an approver can ask for a rework")
         self.assertEqual(stranger.writes, [])
+
+
+class Labels(unittest.TestCase):
+    """Replays what GitHub would record, so a half-finished attempt cannot leave the history behind the labels."""
+
+    def final(self, state, present):
+        labels, moves = {"apiary:" + p for p in present}, []
+
+        class Hub:
+            def request(self, method, path, body=None, allow=()):
+                if method == "DELETE":
+                    labels.discard(path.rsplit("/", 1)[1].replace("%3A", ":"))
+                    return
+                for name in body["labels"]:
+                    if name not in labels:
+                        labels.add(name)
+                        moves.append(name[len("apiary:"):])
+
+        rework_poster.move_labels(Hub(), "/x", state)
+        return labels, (moves[-1] if moves else state)
+
+    def test_every_half_finished_start_ends_in_verifying(self):
+        for state, present in (("verifying", ["verifying"]), ("awaiting-approval", ["awaiting-approval"]),
+                               ("building", ["building", "verifying"]), ("building", ["building"]),
+                               ("verifying", ["verifying", "building"])):
+            self.assertEqual(self.final(state, present), ({"apiary:verifying"}, "verifying"), (state, present))
 
 
 class Gatekeeper(unittest.TestCase):

@@ -18,11 +18,14 @@ NOTE_CLIP, FEEDBACK_CLIP = 1000, 4000
 STATES = ("verifying", "awaiting-approval")
 _BRANCH = re.compile(r"apiary/issue-(\d+)-run-\d+")
 _MARKER = re.compile(r"<!-- apiary-rework command=(\d+) ")
-_DEPENDENCY = re.compile(r"gemfile(\.lock)?|.*\.gemspec|package(-lock)?\.json|npm-shrinkwrap\.json|requirements[^/]*\.txt",
-                         re.IGNORECASE)
+_DEPENDENCY = re.compile(
+    r"gemfile(\.lock)?|gems\.(rb|locked)|.*\.gemspec|makefile"
+    r"|package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|\.pnpmfile\.cjs"
+    r"|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|poetry\.lock|uv\.lock|pipfile(\.lock)?"
+    r"|go\.(mod|sum)|cargo\.(toml|lock)|composer\.(json|lock)", re.IGNORECASE)
 # Not dependency lists, but they change what setup installs or what the worker's tool loads.
 _LOADED = re.compile(r"(.*/)?(\.npmrc|\.yarnrc(\.yml)?|\.mcp\.json|claude\.local\.md|\.(ruby|node|python)-version|\.nvmrc"
-                     r"|\.tool-versions)|(.*/)?\.bundle/.*", re.IGNORECASE)
+                     r"|\.tool-versions)|(.*/)?\.(bundle|yarn)/.*", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------- the command
@@ -99,6 +102,23 @@ def done_commands(comments: Sequence[dict], config) -> set:
         if match and ((c.get("user") or {}).get("login") or "").lower() in automation:
             found.add(int(match.group(1)))
     return found
+
+
+COMMAND_TRAILER = "Apiary-Rework-Command: "
+
+
+def already_pushed(message: str, command_id: int) -> bool:
+    """Whether a commit message says it carried out this command, even if the factory's comment never got posted."""
+    return COMMAND_TRAILER + str(int(command_id)) in (message or "").splitlines()
+
+
+def notes_since(comments: Sequence[dict], opened: str, command_id: int, config) -> str:
+    """When the last command that was carried out was posted: line comments after that are still unread.
+
+    This command is left out, so a retry after its own push sees the same notes.
+    """
+    done = done_commands(comments, config) - {command_id}
+    return max([opened] + [c.get("created_at") or "" for c in comments if c.get("id") in done])
 
 
 def limit_problem(comments: Sequence[dict], command_id: int, config) -> Optional[str]:

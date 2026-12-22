@@ -44,7 +44,7 @@ def say_stopped(github, repo, pull, reasons, answer, url, log):
     mark = stopped_marker(url)
     if not any((c.get("body") or "").startswith(mark) for c in build_reader.read_comments(github, repo, pull)):
         md = proposal._md
-        lines = [mark, "**Apiary rework stopped:** nothing was pushed, and the issue is unchanged.", ""]
+        lines = [mark, "**Apiary rework stopped:** nothing new was pushed, and the issue is unchanged.", ""]
         lines += [f"- {md(r)}" for r in reasons]
         if answer and answer.outcome == "blocked":
             lines += ["", f"The worker said: {md(answer.summary)}"] + [f"- {md(n)}" for n in answer.notes]
@@ -82,6 +82,26 @@ def remote_head(branch, cwd):
     return out[0] if out else ""
 
 
+def move_labels(github, base, state):
+    """state -> building -> verifying, whatever an earlier attempt left behind.
+
+    The history only moves when a label is really added, so each one is taken off before it is put on.
+    """
+    def take(name):
+        github.request("DELETE", f"{base}/labels/{urllib.parse.quote('apiary:' + name, safe='')}", allow=(404,))
+
+    def put(name):
+        github.request("POST", f"{base}/labels", {"labels": ["apiary:" + name]})
+
+    if state != "building":
+        take("building")
+        put("building")
+        take(state)
+    take("verifying")
+    put("verifying")
+    take("building")
+
+
 def publish(github, repo, pull, command_id, answer, packed, size, details, tiers, meta, cwd, done, log):
     """Returns (exit, note). `done` is the paths already pushed by an earlier attempt of this run, or None."""
     url = meta["run_url"]
@@ -100,7 +120,7 @@ def publish(github, repo, pull, command_id, answer, packed, size, details, tiers
             return "blocked", "Rework stopped: " + "; ".join(reasons)
         name, email = build_poster.IDENTITY
         git("-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-q", "-m",
-            f"Rework #{number}: {answer.summary[:80]}\n\n{TRAILER}{run_id}", cwd=cwd)
+            f"Rework #{number}: {build.one_line(answer.summary)[:80]}\n\n{TRAILER}{run_id}\n{rework.COMMAND_TRAILER}{int(command_id)}", cwd=cwd)
         git("push", "-q", "origin", f"HEAD:refs/heads/{branch}", cwd=cwd)
     mine = rework.marker(command_id, url).split(" run=")[0]
     if not any((c.get("body") or "").startswith(mine) and config_login(c) in meta["automation"]
@@ -108,11 +128,9 @@ def publish(github, repo, pull, command_id, answer, packed, size, details, tiers
         github.request("POST", f"/repos/{repo}/issues/{pull}/comments", {"body": render_done(command_id, url, answer, paths)})
     if not details["draft"]:
         github.graphql(TO_DRAFT, {"id": details["node_id"]})   # a token push starts no review; marking ready does
-    base = f"/repos/{repo}/issues/{number}"
-    build_poster.swap(github, base, "apiary:building", "apiary:" + details["state"])
-    build_poster.swap(github, base, "apiary:verifying", "apiary:building")
+    move_labels(github, f"/repos/{repo}/issues/{number}", details["state"])
     log(f"Pushed the rework to {branch}.")
-    return "pass", f"rework of pull request #{pull}; {len(paths)} file(s); tier {details['tier']}"
+    return "pass", f"rework of pull request #{pull}, comment {int(command_id)}; {len(paths)} file(s); tier {details['tier']}"
 
 
 def config_login(comment):
@@ -146,7 +164,7 @@ def run(github, project_github, repo, pull, command_id, raw_result, packed, size
         answer = build.validate(proposal.answer_from_result(result))
     except proposal.ProposalError as error:
         note = f"Nothing reworked: {error}"
-        say_stopped(github, repo, pull, [f"the worker's answer could not be used: {error}"], None, meta["run_url"], log)
+        say_stopped(github, repo, pull, [f"the run produced no usable answer (the worker or an earlier step failed): {error}"], None, meta["run_url"], log)
     if answer:
         run_id = meta["run_url"].split("/runs/")[1].split("/")[0]
         done = pushed_by(run_id, head_ref, meta.get("base_sha"), cwd)

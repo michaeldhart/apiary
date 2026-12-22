@@ -96,17 +96,18 @@ def eligibility(github, repo, pull_number, comment_id, config, pushed=False, wai
         why = rework.limit_problem(talk, int(comment_id), config)
         if why:
             return why, None
+    head = pull["head"]["sha"]
+    message = github.request("GET", f"/repos/{repo}/commits/{head}").get("commit", {}).get("message", "")
+    if not pushed and rework.already_pushed(message, int(comment_id)):
+        return "this command's commit is already on the branch; check the labels and draft state by hand", None
     why, details = build_reader.approved_plan(github, repo, number, config, result.accepted_at.get("plan-approved"))
     if why:
         return why, None
-    head = pull["head"]["sha"]
     why, changed = changed_paths(github, repo, pull["base"]["ref"], head)
     why = why or rework.dependency_problem(changed)
     if why:
         return why, None
-    # "Since the last build": the factory's latest rework comment, or else when the pull request was opened.
-    since = max([pull.get("created_at") or ""]
-                + [c.get("created_at") or "" for c in talk if rework.done_commands([c], config)])
+    since = rework.notes_since(talk, pull.get("created_at") or "", int(comment_id), config)
     notes = rework.review_notes(review_comments(github, repo, pull_number), since, command["created_at"], config)
     if not feedback and not notes:
         return "the command has no feedback: say what to change", None

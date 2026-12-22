@@ -110,11 +110,11 @@ on:
   issue_comment:
     types: [created]
 permissions: {}
-concurrency:
-  group: apiary-rework-${{ github.event.issue.number }}
-  cancel-in-progress: false
 jobs:
   agent:
+    concurrency:   # on the job: any other comment skips it, and so cannot displace a waiting rework
+      group: apiary-rework-${{ github.event.issue.number }}
+      cancel-in-progress: false
     if: >-
       github.event.issue.pull_request &&
       github.event.comment.author_association == 'OWNER' &&
@@ -177,3 +177,7 @@ jobs:
           model: ${{ needs.agent.outputs.model }}
           project-token: ${{ secrets.APIARY_PROJECT_TOKEN }}
 ```
+
+Limits worth knowing. `+path` files are allowed for that command only; name them again in the next one. The branch check
+refuses dependency and configuration files by name, but cannot see that setup runs some other script from the branch: keep
+setup to dependency installs. Only people who can push to the repository, and the factory, can put files on the branch.

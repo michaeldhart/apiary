@@ -449,7 +449,6 @@ MUTANTS = [
     ('rework_reader.py', 'rework limit skipped', '        why = rework.limit_problem(talk, int(comment_id), config)\n', '        why = None\n'),
     ('rework_reader.py', 'branch dependency check skipped', 'why = why or rework.dependency_problem(changed)', 'why = why or None'),
     ('rework_reader.py', 'a huge comparison accepted', 'len(files) >= MAX_COMPARED', 'False'),
-    ('rework_reader.py', 'line comments counted from the opening only', '                + [c.get("created_at") or "" for c in talk if rework.done_commands([c], config)])', ')'),
     ('rework_reader.py', 'reworks without feedback run', '    if not feedback and not notes:', '    if False:'),
     ('rework_reader.py', 'prepare accepts another checkout', '    if head != details["head"]:', '    if False:'),
     ('rework_reader.py', 'the switch ignored by check', '    if switch.strip().lower() == "off":\n        log("Build is switched off (APIARY_BUILD=off). Nothing to do.")\n        return {"run": False}', '    if False:\n        return {"run": False}'),
@@ -459,6 +458,13 @@ MUTANTS = [
     ('rework_poster.py', 'a retry pushes again', '    if done is None:\n        wide', '    if True:\n        wide'),
     ('rework_poster.py', 'added files not allowed', '        wide = {**details, "plan": rework.widened(details["plan"], details["extra"])}', '        wide = details'),
     ('rules.py', 'rework without a pull request', '    if new == "building" and current == "awaiting-approval":', '    if False:'),
+    ('rework.py', 'line comments counted from the opening only', 'return max([opened] + ', 'return max([opened], default=""); ('),
+    ('rework.py', 'a retry drops its own line notes', ' - {command_id}', ''),
+    ('rework.py', 'a pushed command not recognised', 'return COMMAND_TRAILER + str(int(command_id)) in (message or "").splitlines()', 'return False'),
+    ('rework_reader.py', 'a pushed command repeated', '    if not pushed and rework.already_pushed(message, int(comment_id)):', '    if False:'),
+    ('rework_poster.py', 'building not taken off before a retry adds it', '        take("building")\n        put("building")', '        put("building")'),
+    ('rework_poster.py', 'verifying not taken off before it is added', '    take("verifying")\n    put("verifying")', '    put("verifying")'),
+    ('build.py', 'worker summaries keep line breaks and issue numbers', 'return " ".join(text.replace("#", "").split())', 'return text'),
 ]
 
 

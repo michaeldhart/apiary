@@ -94,7 +94,8 @@ class Eligibility(unittest.TestCase):
     def test_a_branch_that_changes_dependencies_is_refused(self):
         for path in ("Gemfile", "Gemfile.lock", "scripts/a11y/package.json", "package-lock.json", "x/y.gemspec", "requirements.txt"):
             self.assertIn(path, rework.dependency_problem(["assets/a.js", path]), path)
-        for path in ("scripts/a11y/.npmrc", ".mcp.json", ".bundle/config", "CLAUDE.local.md", ".ruby-version"):
+        for path in ("scripts/a11y/.npmrc", ".mcp.json", ".bundle/config", "CLAUDE.local.md", ".ruby-version", "yarn.lock", "a/pnpm-lock.yaml", "pyproject.toml",
+                     "go.mod", "gems.rb", "Makefile", ".yarn/releases/y.cjs"):
             self.assertIn(path, rework.dependency_problem([path]), path)
         self.assertIsNone(rework.dependency_problem(["assets/package.js", "docs/Gemfile.md"]))
 
@@ -123,6 +124,9 @@ class Run(unittest.TestCase):
         self.assertIn("_data/i18n/en.yml", text)
         for part in ("THIS IS A REWORK", "move the card", "- a.js:3: too wide"):
             self.assertLess(text.index(part), text.index("answer with ONLY one JSON"), part)
+
+    def test_a_worker_summary_cannot_add_lines_or_close_issues(self):
+        self.assertEqual(build.one_line("done\n\nfixes #1"), "done fixes 1")
 
     def test_a_rework_with_nothing_to_say_is_refused(self):
         with self.assertRaises(build.BuildError):
