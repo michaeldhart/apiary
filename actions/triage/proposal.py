@@ -197,6 +197,16 @@ def path_matches(pattern: str, path: str) -> bool:
     return re.fullmatch(out, path, re.I) is not None  # a floor errs upward, so case never lowers it
 
 
+PROTECTED_PREFIXES = (".github/", ".apiary/", ".claude/", ".git/")
+PROTECTED_NAMES = ("claude.md", ".gitattributes", ".gitmodules")
+
+
+def protected(path: str) -> bool:
+    low = path.lower()
+    return (low.startswith(PROTECTED_PREFIXES) or any(part == ".git" for part in low.split("/"))
+            or low.rsplit("/", 1)[-1] in PROTECTED_NAMES)
+
+
 def floor(paths: Sequence[str], tiers: Sequence[dict]) -> Optional[str]:
     """The highest tier any named path is required to have, or None."""
     found = [t["tier"] for t in tiers for p in paths if path_matches(t["path"], p)]

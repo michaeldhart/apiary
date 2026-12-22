@@ -44,7 +44,7 @@ def edits(last_edited=None, renames=(), more=False, title="Search is broken", bo
 def answer(**changes):
     base = {"verdict": "planned", "tier": "R1", "summary": "Index surnames.", "approach": ["Add surnames"],
             "files": [{"path": "assets/js/search.js", "change": "index surnames"}],
-            "tests_first": ["Searching Parsons finds the person"], "acceptance": ["A last name finds the person"],
+            "tests_first": [{"file": "", "check": "Searching Parsons finds the person"}], "acceptance": ["A last name finds the person"],
             "rollback": "Revert.", "risks": [], "questions": [], "budget_turns": 10}
     base.update(changes)
     return base

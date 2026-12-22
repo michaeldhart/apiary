@@ -26,8 +26,6 @@ MAX_PATCH = 150_000        # bytes of patch; larger plans must be split
 MAX_PACKED = 100_000       # characters after compression and base64: one job output, one environment variable
 MIN_TURNS, MAX_TURNS = 10, 60
 OK_MODES = ("100644", "100755")
-PROTECTED_PREFIXES = (".github/", ".apiary/", ".claude/", ".git/")
-PROTECTED_NAMES = ("claude.md", ".gitattributes", ".gitmodules")
 _FIELDS = {"outcome", "summary", "notes", "ran", "acceptance"}
 BuildError = proposal.ProposalError
 
@@ -49,7 +47,7 @@ def _clip(text, limit) -> str:
 
 def build_prompt(title, body, plan: planning.Plan, commands: Sequence[str]) -> str:
     files = "\n".join(f"- {path}: {change}" for path, change in plan.files)
-    tests = "\n".join(f"- {t}" for t in plan.tests_first)
+    tests = "\n".join(f"- {f}: {c}" if f else f"- {c}" for f, c in plan.tests_first)
     acceptance = "\n".join(f"- {a}" for a in plan.acceptance)
     approach = "\n".join(f"{i}. {s}" for i, s in enumerate(plan.approach, 1))
     runnable = ", ".join(commands) or "nothing (you cannot run commands, so say so instead of claiming tests pass)"
@@ -292,12 +290,6 @@ def added_secrets(patch: str) -> bool:
     return any(line.startswith("+") and _SECRETS.search(line) for line in patch.split("\n"))
 
 
-def protected(path: str) -> bool:
-    low = path.lower()
-    return (low.startswith(PROTECTED_PREFIXES) or any(part == ".git" for part in low.split("/"))
-            or low.rsplit("/", 1)[-1] in PROTECTED_NAMES)
-
-
 def check_changes(changes: Sequence[Change], plan_paths: Sequence[str], tiers: Sequence[dict], plan_tier: str) -> List[str]:
     """Everything wrong with these changes: empty means they may become a pull request."""
     problems: List[str] = []
@@ -313,7 +305,7 @@ def check_changes(changes: Sequence[Change], plan_paths: Sequence[str], tiers: S
         except BuildError:
             problems.append(f"`{path[:60]}` is not a plain repository path")
             continue
-        if protected(path):
+        if proposal.protected(path):
             problems.append(f"`{path}` is a gate or configuration path the factory may not change")
         elif proposal.floor([path], tiers) == "R3":
             problems.append(f"`{path}` is an R3 path, which a person must change")
