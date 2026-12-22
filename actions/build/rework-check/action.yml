@@ -1,0 +1,31 @@
+name: Apiary rework check
+description: Decides whether a `/apiary rework` comment may run, before anything from the branch is checked out or installed. Read only; takes no Claude credential (PLAN.md section 10.9).
+inputs:
+  github-token:
+    description: Token with issues, pull-requests and contents read.
+    required: false
+    default: ${{ github.token }}
+  switch:
+    description: Set to "off" to disable (usually the APIARY_BUILD variable).
+    required: false
+    default: ""
+outputs:
+  run:
+    description: "true if the rework may go ahead."
+    value: ${{ steps.check.outputs.run }}
+  head-sha:
+    description: The commit of the pull request to check out.
+    value: ${{ steps.check.outputs.head_sha }}
+  refusal:
+    description: Why not, for the post job to say.
+    value: ${{ steps.check.outputs.refusal }}
+runs:
+  using: composite
+  steps:
+    - name: Check the command, the pull request and the approval
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        APIARY_BUILD: ${{ inputs.switch }}
+      run: python3 "$GITHUB_ACTION_PATH/../rework_reader.py" check

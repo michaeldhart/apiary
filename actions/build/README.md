@@ -96,3 +96,88 @@ python3 -m unittest discover -s tests
 ```bash
 python3 tests/mutation_check.py
 ```
+
+## Rework from pull request feedback (PLAN.md 10.9)
+
+An approver comments `/apiary rework [+path ...]` and the feedback on a factory pull request. Add this to the hive as
+`.github/workflows/apiary-rework.yml`, with `<sha>` pinned and the same setup steps and `commands` as `apiary-build.yml`.
+
+The comment is never written into a shell command: it is only compared in `if:`, and the factory reads it from the API.
+
+```yaml
+name: Apiary rework
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  agent:
+    concurrency:   # on the job: any other comment skips it, and so cannot displace a waiting rework
+      group: apiary-rework-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.author_association == 'OWNER' &&
+      startsWith(github.event.comment.body, '/apiary rework')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: read, issues: read, pull-requests: read }
+    outputs:
+      refusal: ${{ steps.check.outputs.refusal }}
+      run: ${{ steps.build.outputs.run }}
+      result: ${{ steps.build.outputs.result }}
+      patch: ${{ steps.build.outputs.patch }}
+      patch-bytes: ${{ steps.build.outputs.patch-bytes }}
+      base-sha: ${{ steps.build.outputs.base-sha }}
+      issue-sha: ${{ steps.build.outputs.issue-sha }}
+      started: ${{ steps.build.outputs.started }}
+      ended: ${{ steps.build.outputs.ended }}
+      model: ${{ steps.build.outputs.model }}
+    steps:
+      - id: check   # first: nothing from the branch is on disk yet
+        uses: michaeldhart/apiary/actions/build/rework-check@<sha>
+        with: { switch: "${{ vars.APIARY_BUILD }}" }
+      - if: steps.check.outputs.run == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ steps.check.outputs.head-sha }}
+          persist-credentials: false
+      # The hive's setup steps go here, each with `if: steps.check.outputs.run == 'true'`.
+      - id: build
+        if: steps.check.outputs.run == 'true'
+        uses: michaeldhart/apiary/actions/build/agent@<sha>
+        with:
+          claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          comment-id: ${{ github.event.comment.id }}
+          commands: |
+            Bash(your test command)
+  post:
+    needs: agent
+    if: always() && needs.agent.result != 'skipped' && (needs.agent.outputs.run == 'true' || needs.agent.outputs.refusal != '' || needs.agent.result != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write, issues: write, pull-requests: write }
+    steps:
+      - if: needs.agent.outputs.base-sha != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.agent.outputs.base-sha }}
+          fetch-depth: 2
+      - uses: michaeldhart/apiary/actions/build/post@<sha>
+        with:
+          comment-id: ${{ github.event.comment.id }}
+          refusal: ${{ needs.agent.outputs.refusal }}
+          result: ${{ needs.agent.outputs.result }}
+          patch: ${{ needs.agent.outputs.patch }}
+          patch-bytes: ${{ needs.agent.outputs.patch-bytes }}
+          base-sha: ${{ needs.agent.outputs.base-sha }}
+          issue-sha: ${{ needs.agent.outputs.issue-sha }}
+          started: ${{ needs.agent.outputs.started }}
+          ended: ${{ needs.agent.outputs.ended }}
+          model: ${{ needs.agent.outputs.model }}
+          project-token: ${{ secrets.APIARY_PROJECT_TOKEN }}
+```
+
+Limits worth knowing. `+path` files are allowed for that command only; name them again in the next one. The branch check
+refuses dependency and configuration files by name, but cannot see that setup runs some other script from the branch: keep
+setup to dependency installs. Only people who can push to the repository, and the factory, can put files on the branch.

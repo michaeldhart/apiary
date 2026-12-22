@@ -164,6 +164,7 @@ def template():
         sh("push", "-q", "origin", "HEAD:main", cwd=work)
         _TEMPLATE.update(root=root, base=sh("rev-parse", "HEAD", cwd=work).decode().strip())
         unittest.addModuleCleanup(shutil.rmtree, root, True)
+        unittest.addModuleCleanup(_TEMPLATE.clear)   # another test module builds its own, not one already deleted
     return _TEMPLATE
 
 

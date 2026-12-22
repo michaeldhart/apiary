@@ -35,6 +35,14 @@ inputs:
     description: '"subscription" or "api".'
     required: false
     default: subscription
+  comment-id:
+    description: For a rework, the id of the `/apiary rework` comment. Empty for a first build.
+    required: false
+    default: ""
+  refusal:
+    description: For a rework that the check step refused, why. It is posted on the pull request and nothing else happens.
+    required: false
+    default: ""
   github-token:
     description: Token with contents, pull-requests and issues write.
     required: false
@@ -61,4 +69,9 @@ runs:
         APIARY_BILLING: ${{ inputs.billing }}
         APIARY_PROJECT_TOKEN: ${{ inputs.project-token }}
         APIARY_FACTORY_VERSION: ${{ github.action_ref }}
-      run: python3 "$GITHUB_ACTION_PATH/../build_poster.py"
+        APIARY_COMMENT_ID: ${{ inputs.comment-id }}
+        APIARY_REFUSAL: ${{ inputs.refusal }}
+      run: |
+        script=build_poster.py
+        [ -z "$APIARY_COMMENT_ID" ] || script=rework_poster.py
+        python3 "$GITHUB_ACTION_PATH/../$script"

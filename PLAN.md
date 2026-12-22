@@ -876,7 +876,7 @@ Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14):
 
 ### 10.9 Rework from pull request feedback
 
-*Status: **approved 2026-12-22**; rules written, not yet wired up. Prompted by Hawkeye #46 / #47 (2026-12-18): the build was in bounds but wrong on a phone, the factory could not take feedback, and the fixes were made by hand.*
+*Status: **approved 2026-12-22**; rules and jobs written, no hive installs it yet. Prompted by Hawkeye #46 / #47 (2026-12-18): the build was in bounds but wrong on a phone, the factory could not take feedback, and the fixes were made by hand.*
 
 **Approach.** Feedback goes **straight back to Build**, under the approved plan, on the same branch and pull request. A new plan is needed only when the goal or approach changes. Small corrections are the common case, and a re-plan would add a round trip and lose the existing branch.
 
@@ -897,11 +897,11 @@ Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14):
 **Out of bounds: re-planning.** If the worker needs a different approach it answers `blocked`. The person then closes the pull request, edits the issue and runs it through planning again, as today.
 
 **Risks.**
-- The job runs setup on code from the branch before the worker starts. Rule: refuse a rework if the branch changes a dependency file (`Gemfile*`, `package*.json`) compared with the default branch.
+- The job runs setup on code from the branch before the worker starts. Rule: refuse a rework if the branch changes, compared with the default branch, a dependency file (`Gemfile*`, `package*.json`), a file that changes what setup installs or the worker's tool loads (`.npmrc`, `.bundle/`, `.mcp.json` and the like) or a gate path. The workflow checks this before it checks the branch out.
 - As with any build, the worker runs code it can write in the job that holds the Claude token (D17).
 
 **Checked live (2026-12-22, throwaway Hawkeye PR #52, a temporary workflow on a throwaway branch, both removed after).** A push made with the Actions token to a ready pull request **did not start the reviewer** (`pull_request_target`, `synchronize`). The CI run was created for the new commit and waits in `action_required`, like the first one. The same token **can** return the pull request to draft, and a person marking it ready then started the reviewer on the new commit. So the poster returns the pull request to draft after a rework push, and marking it ready starts the review. That adds no approval click beyond the CI one, and one "ready" click per rework.
 
-**Build order.** (1) Live check of what a token push starts: done, above. (2) Pure rules and tests in `actions/build/rework.py`, and the gatekeeper move: written 2026-12-22, nothing calls them yet. Review comments count only if made before the command, so the command is posted last. (3) Reader, poster and caller workflow. (4) Hawkeye install and a throwaway rework.
+**Build order.** (1) Live check of what a token push starts: done, above. (2) Pure rules and tests in `actions/build/rework.py`, and the gatekeeper move: written 2026-12-22, nothing calls them yet. Review comments count only if made before the command, so the command is posted last. (3) Reader, poster and caller workflow: written 2026-12-22; the workflow is in `actions/build/README.md`. (4) Hawkeye install and a throwaway rework.
 
 DECISION (D30, 2026-12-22): the trigger is a comment command, not an issue label; an approver may widen the file list with `+path`; at most 3 reworks per pull request.
