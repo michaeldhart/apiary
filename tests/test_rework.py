@@ -94,6 +94,8 @@ class Eligibility(unittest.TestCase):
     def test_a_branch_that_changes_dependencies_is_refused(self):
         for path in ("Gemfile", "Gemfile.lock", "scripts/a11y/package.json", "package-lock.json", "x/y.gemspec", "requirements.txt"):
             self.assertIn(path, rework.dependency_problem(["assets/a.js", path]), path)
+        for path in ("scripts/a11y/.npmrc", ".mcp.json", ".bundle/config", "CLAUDE.local.md", ".ruby-version"):
+            self.assertIn(path, rework.dependency_problem([path]), path)
         self.assertIsNone(rework.dependency_problem(["assets/package.js", "docs/Gemfile.md"]))
 
 

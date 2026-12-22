@@ -22,6 +22,10 @@ inputs:
       `Bash(npm test)`. Empty means the worker has no Bash at all and cannot run tests.
     required: false
     default: ""
+  comment-id:
+    description: For a rework, the id of the `/apiary rework` comment (PLAN.md section 10.9). Empty for a first build.
+    required: false
+    default: ""
   switch:
     description: Set to "off" to disable (usually the APIARY_BUILD variable).
     required: false
@@ -65,7 +69,11 @@ runs:
         APIARY_BUILD: ${{ inputs.switch }}
         APIARY_COMMANDS: ${{ inputs.commands }}
         APIARY_PROMPT_FILE: ${{ runner.temp }}/apiary-build-prompt.txt
-      run: python3 "$GITHUB_ACTION_PATH/../build_reader.py" prepare
+        APIARY_COMMENT_ID: ${{ inputs.comment-id }}
+      run: |
+        script=build_reader.py
+        [ -z "$APIARY_COMMENT_ID" ] || script=rework_reader.py
+        python3 "$GITHUB_ACTION_PATH/../$script" prepare
 
     - name: Ask the worker (it edits files; it cannot push or reach the web)
       if: steps.prepare.outputs.run == 'true'

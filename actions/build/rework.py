@@ -20,6 +20,9 @@ _BRANCH = re.compile(r"apiary/issue-(\d+)-run-\d+")
 _MARKER = re.compile(r"<!-- apiary-rework command=(\d+) ")
 _DEPENDENCY = re.compile(r"gemfile(\.lock)?|.*\.gemspec|package(-lock)?\.json|npm-shrinkwrap\.json|requirements[^/]*\.txt",
                          re.IGNORECASE)
+# Not dependency lists, but they change what setup installs or what the worker's tool loads.
+_LOADED = re.compile(r"(.*/)?(\.npmrc|\.yarnrc(\.yml)?|\.mcp\.json|claude\.local\.md|\.(ruby|node|python)-version|\.nvmrc"
+                     r"|\.tool-versions)|(.*/)?\.bundle/.*", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------- the command
@@ -109,9 +112,10 @@ def limit_problem(comments: Sequence[dict], command_id: int, config) -> Optional
 
 def dependency_problem(changed: Sequence[str]) -> Optional[str]:
     """`changed` is every path the branch changes against the default branch. The job runs setup from the branch."""
-    hit = [p for p in changed if _DEPENDENCY.fullmatch(p.rsplit("/", 1)[-1])]
+    hit = [p for p in changed if _DEPENDENCY.fullmatch(p.rsplit("/", 1)[-1]) or _LOADED.fullmatch(p) or proposal.protected(p)]
     if hit:
-        return "the branch changes dependency files, which the rework job would install: " + ", ".join(f"`{p}`" for p in hit)
+        return ("the branch changes dependency or configuration files, which the rework job would install or load: "
+                + ", ".join(f"`{p}`" for p in hit[:5]))
     return None
 
 

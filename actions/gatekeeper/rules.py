@@ -126,6 +126,8 @@ def evaluate(current: Optional[str], passed: Set[str], event: Event, prs: Sequen
         now = f"`{PREFIX + current}`" if current else "no state yet"
         return f"`{label}` cannot follow {now}"
     kind = EVIDENCE.get(new)
+    if new == "building" and current == "awaiting-approval":
+        kind = "open"   # only a rework goes back, and there is nothing to rework without a pull request
     if kind and not has_evidence(kind, event.time, prs):
         which = "a merged" if kind == "merged" else "an open"
         return f"`{label}` needs {which} pull request from this repository's branches that closes this issue"

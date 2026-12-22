@@ -93,7 +93,14 @@ def eligibility(github, repo, number, config, wait=3.0, resume=False):
         return f"its state is {result.state or 'none'} with labels {', '.join(states) or 'none'}, not a valid apiary:plan-approved", None
     if not resume and any(p.closed is None for p in prs):
         return "a pull request already closes it", None
-    approved_at = result.accepted_at.get("plan-approved")
+    why, details = approved_plan(github, repo, number, config, result.accepted_at.get("plan-approved"))
+    if why:
+        return why, None
+    return None, {**details, "labels": labels}
+
+
+def approved_plan(github, repo, number, config, approved_at):
+    """(why not or None, details): the one plan, unchanged since it was approved, and the issue text it was written for."""
     why, found = find_plan(read_comments(github, repo, number), config)
     if why:
         return why, None
@@ -110,8 +117,7 @@ def eligibility(github, repo, number, config, wait=3.0, resume=False):
         return f"the recorded plan is not valid: {error}", None
     if plan.verdict != "planned":
         return "the plan is not a plan to build", None
-    return None, {"title": title, "body": body, "labels": labels, "plan": plan, "tier": recorded["tier"],
-                  "approved_at": approved_at}
+    return None, {"title": title, "body": body, "plan": plan, "tier": recorded["tier"], "approved_at": approved_at}
 
 
 def commands_from(text):
