@@ -20,7 +20,7 @@ PLAN_FILES = ["assets/js/search.js", "tests/search.test.js"]
 
 def make_plan(**changes):
     raw = {"verdict": "planned", "tier": "R1", "summary": "Index last names in search.", "approach": ["Add the last name"],
-           "files": [{"path": p, "change": "edit"} for p in PLAN_FILES], "tests_first": ["Searching Parsons finds the person"],
+           "files": [{"path": p, "change": "edit"} for p in PLAN_FILES], "tests_first": [{"file": "", "check": "Searching Parsons finds the person"}],
            "acceptance": ["Searching a last name returns the person"], "rollback": "Revert.", "risks": [], "questions": [],
            "budget_turns": 12}
     raw.update(changes)

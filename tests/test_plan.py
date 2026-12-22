@@ -18,7 +18,7 @@ def raw(**changes):
     base = {"verdict": "planned", "tier": "R1", "summary": "Index last names in search.",
             "approach": ["Add the last name to the index", "Rebuild"],
             "files": [{"path": "assets/js/search.js", "change": "index surnames"}],
-            "tests_first": ["Searching 'Parsons' finds the person page"],
+            "tests_first": [{"file": "", "check": "Searching 'Parsons' finds the person page"}],
             "acceptance": ["Searching a last name returns the person"], "rollback": "Revert the commit.",
             "risks": ["Index gets bigger"], "questions": [], "budget_turns": 20}
     base.update(changes)
@@ -41,10 +41,11 @@ class Validate(unittest.TestCase):
 
     def test_a_long_step_within_the_stated_limit_is_accepted_and_a_longer_one_is_not(self):
         step = ("word " * 100).strip()  # 499 characters
-        p = make(approach=[step], tests_first=[step], acceptance=[step], files=[{"path": "assets/js/search.js", "change": step}])
+        p = make(approach=[step], tests_first=[{"file": "", "check": step}], acceptance=[step], files=[{"path": "assets/js/search.js", "change": step}])
         self.assertEqual(p.approach, (step,))
         self.assertEqual(p.files[0][1], step)
-        for field in ("approach", "tests_first", "acceptance", "risks", "questions"):
+        self.rejects(tests_first=[{"file": "", "check": "word " * 101}])
+        for field in ("approach", "acceptance", "risks", "questions"):
             self.rejects(**{field: ["word " * 101]})
         self.rejects(files=[{"path": "assets/js/search.js", "change": "word " * 101}])
 
@@ -61,7 +62,7 @@ class Validate(unittest.TestCase):
         self.rejects(rollback="x" * 401)
         self.rejects(approach="one step")
         self.rejects(approach=["x"] * 11)
-        self.rejects(tests_first=["x"] * 11)
+        self.rejects(tests_first=[{"file": "", "check": "x"}] * 11)
         self.rejects(acceptance=["x"] * 11)
         self.rejects(risks=["x"] * 7)
         self.rejects(approach=["x" * 241])
@@ -99,6 +100,41 @@ class Validate(unittest.TestCase):
     def test_the_plan_round_trips_through_json(self):
         p = make()
         self.assertEqual(plan.validate(p.to_json()), p)
+
+
+def test_of(path):
+    return [{"file": path, "check": "a surname finds the person"}]
+
+
+class TestFiles(unittest.TestCase):
+    def test_a_named_test_file_becomes_one_of_the_plan_files(self):
+        p = make(tests_first=test_of("tests/search.mjs"))
+        self.assertEqual(p.files[-1], ("tests/search.mjs", "tests: a surname finds the person"))
+        self.assertEqual(plan.validate(p.to_json()), p)
+
+    def test_a_file_already_listed_and_an_existing_check_add_nothing(self):
+        self.assertEqual(len(make(tests_first=test_of("assets/js/search.js")).files), 1)
+        self.assertEqual(len(make(tests_first=test_of("")).files), 1)
+
+    def test_odd_entries_are_refused(self):
+        for bad in (["a test"], [{"check": "x"}], [{"file": "a", "check": "x", "more": 1}], test_of("../x"), "x"):
+            with self.assertRaises(plan.ProposalError, msg=str(bad)):
+                make(tests_first=bad)
+
+    def test_test_files_count_toward_the_file_limit(self):
+        files = [{"path": f"a/{i}.js", "change": "edit"} for i in range(plan.LIMITS["files"])]
+        with self.assertRaises(plan.ProposalError):
+            make(files=files, tests_first=test_of("tests/one-more.mjs"))
+
+    def test_a_test_file_the_builder_cannot_write_sends_the_plan_back(self):
+        for path in (".github/t.py", "CLAUDE.md", "_documents/t.md"):
+            d = plan.decide(make(tests_first=test_of(path)), TIERS, "R1")
+            self.assertEqual(d.verdict, "needs-spec", path)
+            self.assertTrue(any("cannot write these test files" in n and path in n for n in d.notes), path)
+
+    def test_the_comment_names_the_test_file(self):
+        d = plan.decide(make(tests_first=test_of("tests/search.mjs")), TIERS, "R1")
+        self.assertIn("- `tests/search.mjs`: a surname", plan.render(d, "", "a", "b"))
 
 
 class Decide(unittest.TestCase):

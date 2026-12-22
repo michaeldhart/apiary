@@ -57,7 +57,7 @@ def plan_raw(**changes):
     base = {"verdict": "planned", "tier": "R1", "summary": "Index surnames.", "approach": ["Add surnames"],
             "files": [{"path": "assets/js/search.js", "change": "index surnames"},
                       {"path": "tests/search.test.js", "change": "new test"}],
-            "tests_first": ["Searching Parsons finds the person"], "acceptance": ["A last name finds the person"],
+            "tests_first": [{"file": "", "check": "Searching Parsons finds the person"}], "acceptance": ["A last name finds the person"],
             "rollback": "Revert.", "risks": [], "questions": [], "budget_turns": 10}
     base.update(changes)
     return base

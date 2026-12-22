@@ -62,13 +62,16 @@ If the goal is unclear or facts are missing, do not guess: set verdict to "needs
 Answer with ONLY one JSON object, no other text, with exactly these fields:
 {{"verdict": "planned"|"needs-spec"|"needs-info", "tier": "R0"|"R1"|"R2"|"R3", "summary": "one sentence",
  "approach": ["step", ...], "files": [{{"path": "repo-relative file", "change": "what changes there"}}, ...],
- "tests_first": ["test to write first, and what it checks", ...], "acceptance": ["testable check", ...],
+ "tests_first": [{{"file": "test file to write or edit", "check": "what it checks"}}, ...], "acceptance": ["testable check", ...],
  "rollback": "how to undo it", "risks": ["risk", ...], "questions": ["question for the owner", ...],
  "budget_turns": a whole number: how many working turns the build should need}}
 Limits, and an answer that breaks any of them is thrown away: summary at most {LIMITS['summary']} characters; rollback at
 most {LIMITS['rollback']}; every other text item at most {LIMITS['item']}; at most {LIMITS['steps']} approach steps,
 {LIMITS['files']} files, {LIMITS['tests']} tests, {LIMITS['acceptance']} acceptance items, {LIMITS['risks']} risks and
 {LIMITS['questions']} questions; budget_turns from 1 to {LIMITS['turns']}. Be brief. No line breaks inside a value.
+The builder can only write files the plan names. Give each test the "file" it belongs in, where the repository keeps
+tests; it is added to "files" for you and counts toward that limit. Use "" for "file" only when a command that already
+exists checks it. A test file cannot be a gate or R3 path.
 For "planned", approach, files, tests_first and acceptance each need at least one item. For any other verdict,
 "questions" needs at least one item.
 
@@ -89,7 +92,7 @@ class Plan:
     summary: str
     approach: Tuple[str, ...]
     files: Tuple[Tuple[str, str], ...]
-    tests_first: Tuple[str, ...]
+    tests_first: Tuple[Tuple[str, str], ...]  # (test file or "", what it checks)
     acceptance: Tuple[str, ...]
     rollback: str
     risks: Tuple[str, ...]
@@ -98,7 +101,7 @@ class Plan:
 
     def to_json(self) -> dict:
         return {"verdict": self.verdict, "tier": self.tier, "summary": self.summary, "approach": list(self.approach),
-                "files": [{"path": p, "change": c} for p, c in self.files], "tests_first": list(self.tests_first),
+                "files": [{"path": p, "change": c} for p, c in self.files], "tests_first": [{"file": f, "check": c} for f, c in self.tests_first],
                 "acceptance": list(self.acceptance), "rollback": self.rollback, "risks": list(self.risks),
                 "questions": list(self.questions), "budget_turns": self.budget_turns}
 
@@ -127,11 +130,26 @@ def validate(raw: dict) -> Plan:
         if not isinstance(entry, dict) or set(entry) != {"path", "change"}:
             raise ProposalError('each "files" entry must be {"path": ..., "change": ...}')
         pairs.append((proposal._path(entry["path"]), proposal._text(entry["change"], "files", LIMITS["item"])))
+    tests = raw["tests_first"]
+    if not isinstance(tests, list) or len(tests) > LIMITS["tests"]:
+        raise ProposalError(f'"tests_first" must be a list of at most {LIMITS["tests"]} items')
+    checks = []
+    for entry in tests:
+        if not isinstance(entry, dict) or set(entry) != {"file", "check"}:
+            raise ProposalError('each "tests_first" entry must be {"file": ..., "check": ...}')
+        path = "" if entry["file"] == "" else proposal._path(entry["file"])
+        checks.append((path, proposal._text(entry["check"], "tests_first", LIMITS["item"])))
+    # A test the builder may not write is no test: every named test file is one of the plan's files.
+    for path, check in checks:
+        if path and path not in [p for p, _ in pairs]:
+            pairs.append((path, ("tests: " + check)[:LIMITS["item"]].strip()))
+    if len(pairs) > LIMITS["files"]:
+        raise ProposalError(f'"files" and the test files together must be at most {LIMITS["files"]}')
     questions = _items(raw["questions"], "questions", LIMITS["questions"])
     plan = Plan(
         verdict=raw["verdict"], tier=raw["tier"], summary=proposal._text(raw["summary"], "summary", LIMITS["summary"]),
         approach=_items(raw["approach"], "approach", LIMITS["steps"]), files=tuple(pairs),
-        tests_first=_items(raw["tests_first"], "tests_first", LIMITS["tests"]),
+        tests_first=tuple(checks),
         acceptance=_items(raw["acceptance"], "acceptance", LIMITS["acceptance"]),
         rollback=proposal._text(raw["rollback"], "rollback", LIMITS["rollback"]),
         risks=_items(raw["risks"], "risks", LIMITS["risks"]), questions=questions, budget_turns=turns)
@@ -177,6 +195,11 @@ def decide(plan: Plan, tiers: Sequence[dict], issue_tier: Optional[str]) -> Deci
         if missing:
             verdict = "needs-spec"
             notes.append("Plan lint failed: no " + ", ".join(missing) + ".")
+        shut = [f for f, _ in plan.tests_first if f and (proposal.protected(f) or proposal.floor([f], tiers) == "R3")]
+        if shut:
+            verdict = "needs-spec"
+            notes.append("Plan lint failed: the builder cannot write these test files (gate or R3 paths): "
+                         + ", ".join(f"`{f}`" for f in dict.fromkeys(shut)) + ".")
     return Decision(plan, verdict, tier, raised, tuple(notes))
 
 
@@ -192,7 +215,8 @@ def render(decision: Decision, run_url: str, issue_sha: str, plan_sha: str) -> s
     if decision.verdict == "planned":
         lines += ["", "Approach:"] + [f"{i}. {_md(s)}" for i, s in enumerate(p.approach, 1)]
         lines += ["", "Files:"] + [f"- `{path}`: {_md(change)}" for path, change in p.files]
-        lines += ["", "Write these tests first (they must fail first):"] + [f"- {_md(t)}" for t in p.tests_first]
+        lines += ["", "Write these tests first (they must fail first):"] + [
+            f"- `{f}`: {_md(c)}" if f else f"- {_md(c)}" for f, c in p.tests_first]
         lines += ["", "Acceptance:"] + [f"- [ ] {_md(a)}" for a in p.acceptance]
         lines += ["", f"Rollback: {_md(p.rollback)}"]
         if p.risks:
