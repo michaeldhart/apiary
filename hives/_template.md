@@ -67,4 +67,4 @@ Path rules set a **floor**; an agent can only raise a tier.
 - [ ] ...
 
 ## 12. Factory install
-Copy from `eyes-on-hawkeye.md` §12 and fill in: the workflows and the commit they are pinned to; `.apiary/hive.json` (approvers, automation, tiers); secrets; the repo settings the workers need (Actions may create pull requests; a `pull_request_target` policy on a public repo); the commands Build may run; any quirks.
+Copy from `eyes-on-hawkeye.md` §12 and fill in: the workflows and the commit they are pinned to; `.apiary/hive.json` (approvers, automation, tiers); secrets; the repo settings the workers need (Actions may create pull requests; a `pull_request_target` policy on a public repo); the commands Build (and rework, `apiary-rework.yml`) may run; which caches those jobs may only restore; any quirks.

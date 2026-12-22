@@ -1,6 +1,6 @@
 # Apiary gatekeeper
 
-Keeps a hive issue's `apiary:` state label valid, and keeps the human gates human-only. Rules and limits: [PLAN.md section 10.3](../../PLAN.md).
+Keeps a hive issue's `apiary:` state label valid, and keeps the human gates human-only. Rules and limits: [PLAN.md section 10.3](../../PLAN.md). A rework (section 10.9) may send `awaiting-approval` back to `building` only while the issue has an open pull request.
 
 ## Install in a hive
 

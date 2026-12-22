@@ -1,6 +1,6 @@
 # Apiary build
 
-A Claude worker makes the change an approved plan describes, and a separate job checks it and opens a **draft** pull request. Design, limits and risks: [PLAN.md section 10.8](../../PLAN.md). It never merges or approves anything (D1, D9): CI and the [reviewer](../review/) check the draft, and **you** read it and merge it.
+A Claude worker makes the change an approved plan describes, and a separate job checks it and opens a **draft** pull request. Design, limits and risks: [PLAN.md section 10.8](../../PLAN.md). It can also [rework](#rework-from-pull-request-feedback-planmd-109) that pull request from your feedback. It never merges or approves anything (D1, D9): CI and the [reviewer](../review/) check the draft, and **you** read it and merge it.
 
 Same two-job shape as [triage](../triage/), [plan](../plan/) and [review](../review/), with the roles that matter here:
 
@@ -9,7 +9,7 @@ Same two-job shape as [triage](../triage/), [plan](../plan/) and [review](../rev
 
 **It starts only from an approval that still holds** ([binding.py](../plan/binding.py), D25): the issue must be validly `apiary:plan-approved` (applied by an approver), have exactly one plan comment from the factory or an approver that was never edited, and neither the issue text nor the plan may have changed since. The post job checks all of it again after the worker finishes.
 
-**What the rules refuse** ([build.py](build.py)): any file the plan did not name (so the plan must name its test files), anything under `.github/`, `.apiary/`, `.claude/`, any `CLAUDE.md`, `.gitattributes`, `.gitmodules`, anything with an `R3` floor in the hive's tiers, symlinks, submodules, binary files, renames, a credential-looking added line, more than 20 files, a patch over 150,000 bytes, and any path whose tier is above the approved plan's. A refused or unfinished build posts the reason, pushes nothing and sets `apiary:blocked`.
+**What the rules refuse** ([build.py](build.py)): any file the plan did not name (a test file named in the plan's `tests_first` counts), anything under `.github/`, `.apiary/`, `.claude/`, any `CLAUDE.md`, `.gitattributes`, `.gitmodules`, anything with an `R3` floor in the hive's tiers, symlinks, submodules, binary files, renames, a credential-looking added line, more than 20 files, a patch over 150,000 bytes, and any path whose tier is above the approved plan's. A refused or unfinished build posts the reason, pushes nothing and sets `apiary:blocked`.
 
 ## Install in a hive
 
@@ -52,6 +52,7 @@ jobs:
         with:
           persist-credentials: false
       # The hive's own setup goes here (install dependencies, and so on). It must leave the checkout clean.
+      # Restore caches but do not save them: the worker runs code it wrote, and jobs on main read what is saved.
       - id: build
         uses: michaeldhart/apiary/actions/build/agent@<full-commit-sha>
         with:
@@ -100,7 +101,10 @@ python3 tests/mutation_check.py
 ## Rework from pull request feedback (PLAN.md 10.9)
 
 An approver comments `/apiary rework [+path ...]` and the feedback on a factory pull request. Add this to the hive as
-`.github/workflows/apiary-rework.yml`, with `<sha>` pinned and the same setup steps and `commands` as `apiary-build.yml`.
+`.github/workflows/apiary-rework.yml`, with `<sha>` pinned and the same setup steps and `commands` as `apiary-build.yml`. It adds one
+commit (never a force push) to the plan's files plus any `+path` files, returns the pull request to draft, and stops after 3
+reworks. Approve the CI run and mark it ready again to have it reviewed. A refused or failed rework says why on the pull
+request and changes nothing.
 
 The comment is never written into a shell command: it is only compared in `if:`, and the factory reads it from the API.
 
@@ -180,4 +184,4 @@ jobs:
 
 Limits worth knowing. `+path` files are allowed for that command only; name them again in the next one. The branch check
 refuses dependency and configuration files by name, but cannot see that setup runs some other script from the branch: keep
-setup to dependency installs. Only people who can push to the repository, and the factory, can put files on the branch.
+setup to dependency installs, and only restore caches (this job runs code from the branch). Only people who can push to the repository, and the factory, can put files on the branch.

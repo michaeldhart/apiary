@@ -2,7 +2,7 @@
 
 > A software factory, themed as an apiary (D5). Shared scratchpad for Michael and Claude. Edit freely; mark open questions with `Q:` and decisions with `DECISION:`.
 
-Status: **MVP candidate** (2026-12-15). Slices 0 to 6 and the merged-on-close fix are built and live-checked on `eyes-on-hawkeye`; the first full run took a real feature from issue to production (§10.8). What is left is in §6.
+Status: **MVP candidate** (2026-12-15). Slices 0 to 6 and the merged-on-close fix are built and live-checked on `eyes-on-hawkeye`; the first full run took a real feature from issue to production (§10.8). Rework from pull request feedback has worked live since 2026-12-22 (§10.9). What is left is in §6.
 
 ---
 
@@ -336,7 +336,7 @@ Plan owns both the standing context agents work from and the plan for each issue
 | `planned` | `A` (Plan) | Plan posted and plan-lint passed. |
 | `plan-approved` | **`H` only** | Human approved the plan; Build may claim it. |
 | `building` | `A` (Build) | Claimed; a run is in flight. |
-| `verifying` | `S` | PR ready; Verify running (up to two fix loops back to `building`). |
+| `verifying` | `S` | PR ready; Verify running (up to two fix loops back to `building`; not built. A rework (§10.9) also goes back to `building` and returns here). |
 | `awaiting-approval` | `S` | Verification passed; packet ready for the human. |
 | `merged` | `A`: the gatekeeper, when a merged PR closes the issue (D28) | Human merge (D9); deploy on merge (D8) is running. |
 | `monitoring` | `S` | Post-deploy watch window open. |
@@ -416,11 +416,12 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 
 ### 6.1 Done
 
-- **Research and design:** sources folded into §1 and SOURCE-NOTES.md; a spec card per station (§2); tooling, labels and board (§3); naming (D5, §8); decisions D1 to D29.
+- **Research and design:** sources folded into §1 and SOURCE-NOTES.md; a spec card per station (§2); tooling, labels and board (§3); naming (D5, §8); decisions D1 to D30.
 - **Hive 1, `eyes-on-hawkeye`:** audited and profiled (D18, `hives/eyes-on-hawkeye.md`); gates landed (CI, `main` ruleset, `CLAUDE.md` split, `init.sh`, PDF hash check, smoke test, daily monitor, axe-core accessibility check); issue forms, labels and the Projects board with the owner's views.
 - **Hand runs** (§9): issue #4 (PR #5), issue #7 (PR #8), accessibility cleanup #10 (PR #37).
 - **Factory code, slices 0 to 6 (§10):** `main` ruleset on `apiary`; gatekeeper; run record; triage, plan, review and build workers; approvals bound to the text they covered (D25); merged-on-close (D28). All installed in Hawkeye, pinned by commit, and checked live, including the reviewer's not-green and cut-off paths.
 - **First full run** (§10.8): Hawkeye issue #43, a "Published <date>" footer, from issue form to production in about fourteen minutes of wall-clock time (most of it waiting on gates), for about $0.18 of factory spend.
+- **Since the MVP (2026-12-18 to 22):** every planned test names its file, so Build may write it (PR #18). Hawkeye's Build can run all the site checks (`scripts/verify.sh`, Hawkeye PR #48) and has a home for browser tests (`tests/`, PR #50). Rework from pull request feedback (§10.9, PRs #19 and #20; installed in Hawkeye PR #53).
 
 ### 6.2 To do
 
@@ -434,17 +435,18 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - [ ] The `needs-info`, `needs-spec` and `blocked` paths with real issues (these notes record no live check of them).
 
 **Gaps in what the workers can check:**
-- [ ] Build cannot run the site build or the accessibility check: Hawkeye's workflow allows only three Python check scripts, so the worker reports "not run" and CI is the first real check. Decide whether to allow a safe build command, or add an evaluator that runs the app (§2.5).
+- [ ] What a worker says it ran is its own word: the pull request does not show an independent record of the commands. Hawkeye's Build can now run the site build, smoke test, accessibility check and browser tests (`scripts/verify.sh`); CI is still the proof.
 - [ ] The reviewer reads the diff and the default branch, not the changed tree, so it cannot search for callers of new code; GitHub also omits the patch of a very large file (seen at 37 KB). Options: fetch the changed files' contents through the API, within caps.
 - [ ] Plan: revision cycles (§2.3 allows two) and a lint that acceptance items are testable (it only checks they exist); per-hive caps on subscription use (§10.6).
 - [ ] Build is one pass: no tests-first split, no retry on a failing check, no fix loop back from Verify (§10.8).
-- [ ] Rework from pull request feedback: approved, not built (§10.9, D30).
+- [ ] Rework (§10.9) has run live once, on a one-line docs change. Not seen live: line comments as feedback, `+path`, a refused or `blocked` rework, a retry, the limit of 3.
+- [ ] `apiary` CI takes about 7.5 minutes of a 10-minute limit, mostly the mutation check: raise the limit or speed up the check before adding many more mutants.
 - [ ] Check that each new test fails before the change and passes after (§10.7, §2.5).
 - [ ] Each review run posts a new comment; old ones are not minimized (§10.7).
 
 **Process friction seen in the first full run:**
 - [ ] A person must click "Approve workflows to run" on every Build pull request before CI starts (D29). It is deliberate, but it is a wait; revisit only with a different trust story (a separate identity or an App token), not by loosening the check.
-- [ ] A transient CI failure (the browser install in Hawkeye hit a 403 from a third-party apt repository). Retry or cache that step in the hive.
+- [ ] A transient CI failure (the browser install in Hawkeye hit a 403 from a third-party apt repository). Retry or cache that step in the hive. Factory runs restore the npm and browser caches but never save them (they run code from a worker or a branch), and Hawkeye's CI only runs on pull requests, so nothing fills those caches for `main` and factory runs usually download fresh.
 - [ ] Five manual gates per task (`ready`, `plan-approved`, the approval click, marking the draft ready, merge). Track which a person always rubber-stamps, then use D7's graduation idea for the first.
 - [ ] Nothing applies `monitoring` or `reverted`: Deploy and Monitoring stay the hive's own workflows (§2.7, §2.9) and the `monitoring` label has no producer.
 
@@ -674,7 +676,7 @@ Options considered: a shared (reusable) **workflow**; a shared **composite actio
 | `ready` | `triaged` | **approver only** | |
 | `planned` | `ready` | factory or approver | |
 | `plan-approved` | `planned` | **approver only** | |
-| `building` | `plan-approved`, or `verifying` (fix loop) | factory or approver | |
+| `building` | `plan-approved`, `verifying` (fix loop or rework), or `awaiting-approval` (rework) | factory or approver | from `awaiting-approval`, an open PR from the hive's own branches that closes the issue |
 | `verifying` | `building` | factory or approver | an open PR from the hive's own branches that closes the issue |
 | `awaiting-approval` | `verifying` | factory or approver | an open PR from the hive's own branches that closes the issue |
 | `merged` | `building`, `verifying`, `awaiting-approval` | factory or approver; the gatekeeper applies it itself when the issue closes | a merged PR from the hive's own branches that closes the issue |
@@ -876,13 +878,13 @@ Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14):
 
 ### 10.9 Rework from pull request feedback
 
-*Status: **approved 2026-12-22**; rules and jobs written, no hive installs it yet. Prompted by Hawkeye #46 / #47 (2026-12-18): the build was in bounds but wrong on a phone, the factory could not take feedback, and the fixes were made by hand.*
+*Status: **built and live** on `eyes-on-hawkeye` (2026-12-22). Prompted by Hawkeye #46 / #47 (2026-12-18): the build was in bounds but wrong on a phone, the factory could not take feedback, and the fixes were made by hand.*
 
 **Approach.** Feedback goes **straight back to Build**, under the approved plan, on the same branch and pull request. A new plan is needed only when the goal or approach changes. Small corrections are the common case, and a re-plan would add a round trip and lose the existing branch.
 
 **Trigger.** An approver comments on the factory's pull request: `/apiary rework`, followed by what to change. It may name extra files: `/apiary rework +_data/i18n/en.yml`. Why a comment: `issue_comment` runs the workflow from the default branch, needs no new label, and puts the request next to the diff. A "changes requested" review is not the trigger, because that event runs the workflow file from the pull request's own branch.
 
-**What the worker gets.** A checkout of the **pull request's head** (so hand commits are kept), the approved plan, the command comment, and the approver's review comments made since the last build. Only approvers' text is treated as instructions; anyone else's is left out. The reviewer worker's findings are not included unless the approver repeats them.
+**What the worker gets.** A checkout of the **pull request's head** (so hand commits are kept), the approved plan, the command comment, and the approver's review comments made since the last command that was carried out. Only approvers' text is treated as instructions; anyone else's is left out. The reviewer worker's findings are not included unless the approver repeats them.
 
 **Rules (all fail closed).**
 - Only an approver, only on an open pull request the factory opened from the hive's own repository, whose issue is in `verifying` or `awaiting-approval`.
@@ -902,6 +904,10 @@ Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14):
 
 **Checked live (2026-12-22, throwaway Hawkeye PR #52, a temporary workflow on a throwaway branch, both removed after).** A push made with the Actions token to a ready pull request **did not start the reviewer** (`pull_request_target`, `synchronize`). The CI run was created for the new commit and waits in `action_required`, like the first one. The same token **can** return the pull request to draft, and a person marking it ready then started the reviewer on the new commit. So the poster returns the pull request to draft after a rework push, and marking it ready starts the review. That adds no approval click beyond the CI one, and one "ready" click per rework.
 
-**Build order.** (1) Live check of what a token push starts: done, above. (2) Pure rules and tests in `actions/build/rework.py`, and the gatekeeper move: written 2026-12-22, nothing calls them yet. Review comments count only if made before the command, so the command is posted last. (3) Reader, poster and caller workflow: written 2026-12-22; the workflow is in `actions/build/README.md`. (4) Hawkeye install and a throwaway rework.
+**Build order.** (1) Live check of what a token push starts: done, above. (2) Pure rules and tests in `actions/build/rework.py`, and the gatekeeper move: written 2026-12-22, nothing calls them yet. Review comments count only if made before the command, so the command is posted last. (3) Reader, poster and caller workflow: written 2026-12-22; the workflow is in `actions/build/README.md`. (4) Hawkeye install and a throwaway rework: done, below.
+
+**Independent review before merge (2026-12-22).** No way found for a stranger to start a rework or get write access, or to push a gate path or a file outside the plan plus the named ones. Fixed: a retry after a push could report that nothing was pushed, a half-finished label swap could leave the issue in `building`, any comment could cancel a waiting rework, and line comments written during a run were lost. Left: the branch check cannot see that setup runs some other script from the branch, so a hive keeps setup to dependency installs.
+
+**First live rework (2026-12-22, Hawkeye issue #54, PR #55, both closed after).** `/apiary rework` with one line of feedback added one commit in 1m 14s for about $0.04, returned the ready pull request to draft, dismissed the owner's approval, moved the labels `verifying` to `building` to `verifying`, and recorded a `build` run naming the comment. CI on the new commit waited for the approval click.
 
 DECISION (D30, 2026-12-22): the trigger is a comment command, not an issue label; an approver may widen the file list with `+path`; at most 3 reworks per pull request.

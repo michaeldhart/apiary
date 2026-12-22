@@ -8,7 +8,7 @@ Apiary is an internal **software factory**: a pipeline of narrow agents and auto
 
 ## Current phase
 
-**MVP candidate** (2026-12-15): slices 0 to 6 are built and live in the first hive, and the owner is now working real issues through the factory and tuning the process. Changes are small, owner-approved fixes and slices (PLAN.md §6.2 lists what is open; §10 describes what is built). Design and decisions are tracked in [PLAN.md](PLAN.md). Build only what the owner has approved; don't add dependencies or change the tech stack without asking.
+**MVP candidate** (2026-12-15): slices 0 to 6, and rework from pull request feedback (PLAN.md §10.9), are built and live in the first hive, and the owner is now working real issues through the factory and tuning the process. Changes are small, owner-approved fixes and slices (PLAN.md §6.2 lists what is open; §10 describes what is built). Design and decisions are tracked in [PLAN.md](PLAN.md). Build only what the owner has approved; don't add dependencies or change the tech stack without asking.
 
 - Factory code is **Python with no dependencies** (D21), shipped as composite actions that hives pin by commit (D22).
 - Code is a **gate**: change it on a branch and a pull request, never directly on `main`. Docs may still be committed directly when the owner asks.
@@ -25,7 +25,7 @@ Apiary is an internal **software factory**: a pipeline of narrow agents and auto
 - [actions/triage/](actions/triage/): the triage worker. `proposal.py` is the pure rules; `reader.py` runs the read-only agent job and `poster.py` validates and posts, as a separate job without the credential.
 - [actions/plan/](actions/plan/): the plan worker, same two-job shape as triage. `binding.py` (an approval counts only while the text is unchanged) and `plan.py` are pure; `plan_reader.py` and `plan_poster.py` are the jobs.
 - [actions/review/](actions/review/): the reviewer worker, same two-job shape. `review.py` is pure (the rules decide the verdict, not the worker); `review_reader.py` reads the diff through the API (the pull request is never checked out, D26) and `review_poster.py` posts a comment and the `apiary/review` status.
-- [actions/build/](actions/build/): the build worker, same two-job shape but the only one that writes code. `build.py` is pure (what its patch may touch is decided by rules against the approved plan, not by the worker); `build_reader.py` checks the approval still holds (`binding.plan_still_approved`) and turns the worker's edits into a patch; `build_poster.py`, the only job with a write token, checks and applies it and opens a draft pull request (D27).
+- [actions/build/](actions/build/): the build worker, same two-job shape but the only one that writes code. `build.py` is pure (what its patch may touch is decided by rules against the approved plan, not by the worker); `build_reader.py` checks the approval still holds (`binding.plan_still_approved`) and turns the worker's edits into a patch; `build_poster.py`, the only job with a write token, checks and applies it and opens a draft pull request (D27). `rework.py` (pure), `rework_reader.py`, `rework_poster.py` and `rework-check/` send a factory pull request back to Build on an approver's comment (D30).
 - [tests/](tests/): unit tests, real label histories as fixtures, and the mutation check.
 
 ## Working conventions
