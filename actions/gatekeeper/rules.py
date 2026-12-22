@@ -32,7 +32,7 @@ ALLOWED_FROM = {
     "ready": {"triaged"},
     "planned": {"ready"},
     "plan-approved": {"planned"},
-    "building": {"plan-approved", "verifying"},
+    "building": {"plan-approved", "verifying", "awaiting-approval"},   # the last is a rework (PLAN.md 10.9)
     "verifying": {"building"},
     "awaiting-approval": {"verifying"},
     "merged": {"building", "verifying", "awaiting-approval"},
