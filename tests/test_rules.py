@@ -26,7 +26,7 @@ EXPECTED = {
     "ready": ["triaged"],
     "planned": ["ready"],
     "plan-approved": ["planned"],
-    "building": ["plan-approved", "verifying"],
+    "building": ["plan-approved", "verifying", "awaiting-approval"],
     "verifying": ["building"],
     "awaiting-approval": ["verifying"],
     "merged": ["building", "verifying", "awaiting-approval"],

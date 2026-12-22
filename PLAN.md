@@ -40,6 +40,7 @@ Status: **MVP candidate** (2026-12-15). Slices 0 to 6 and the merged-on-close fi
 
 | D28 | The gatekeeper applies `apiary:merged` itself, when an issue closes as completed with a merged pull request from the hive's own branches linked | Nothing else could: the merge is a person's act and the gatekeeper already reads the evidence (§10.3). Hives add `closed` to its triggers. |
 | D29 | Build does not start the hive's CI; a person's "Approve workflows to run" click is the normal start | A dispatched run did not satisfy the required `checks` status, and the click doubles as a read-the-diff moment before the worker's code runs (§10.8). |
+| D30 | Rework from pull request feedback goes straight back to Build, on a comment command from an approver | Same branch and approved plan; `+path` widens the file list; 3 reworks at most (§10.9). |
 
 **Pending decisions:** none blocking. Post-MVP candidates: API-key credential, GitHub Pro for hive-repo rulesets, separate agent sandbox (§3).
 
@@ -437,6 +438,7 @@ Purpose: a control plane to see and steer the factory: queue, in-flight runs, ap
 - [ ] The reviewer reads the diff and the default branch, not the changed tree, so it cannot search for callers of new code; GitHub also omits the patch of a very large file (seen at 37 KB). Options: fetch the changed files' contents through the API, within caps.
 - [ ] Plan: revision cycles (§2.3 allows two) and a lint that acceptance items are testable (it only checks they exist); per-hive caps on subscription use (§10.6).
 - [ ] Build is one pass: no tests-first split, no retry on a failing check, no fix loop back from Verify (§10.8).
+- [ ] Rework from pull request feedback: approved, not built (§10.9, D30).
 - [ ] Check that each new test fails before the change and passes after (§10.7, §2.5).
 - [ ] Each review run posts a new comment; old ones are not minimized (§10.7).
 
@@ -871,3 +873,35 @@ Live check after the pin bump (Hawkeye PR #35, throwaway issue #36, 2026-12-14):
 - Merge box check (PR #33 on issue #31, 2026-12-14, closed after): with the label wait, Build succeeded and the reviewer approved once the draft was marked ready. The **dispatched CI run does not satisfy the required `checks`**: GitHub did not list it on the pull request. The pull request's own run waits in `action_required` until a person clicks "Approve workflows to run"; after that `checks` passed on the pull request and only the required review was missing. DECISION: the dispatch is removed and the approval click is the normal way CI starts.
 - **First full run, issue to production (2026-12-15, Hawkeye issue #43, PR #44).** A real feature (a "Published <date>" footer line, English and Spanish), written as an issue form: triage (R2, size S, the three right files, $0.004), `ready` by the owner, plan (R2, three files, $0.06), `plan-approved` by the owner, Build (10 turns, $0.07, 20 s, draft PR #44 with exactly the planned files; the worker said honestly it could not run Jekyll or the accessibility check), the owner read the diff and approved the workflow run, CI `checks` passed (52 audits, zero violations; the first attempt failed only because Microsoft's apt repository returned 403 during the browser install, and a rerun of the failed job passed), the owner marked it ready, the reviewer approved with one nit (status `success`), the owner merged, the deploy succeeded and the live site showed the line on the English and Spanish pages. Total factory spend about $0.18 (triage $0.004, plan $0.06, build $0.07, review $0.05), and about fourteen minutes from the issue to the merge. Observations: nothing applies `apiary:merged` (or closes the loop on labels), so the closed issue still carries `apiary:verifying`; the reviewer cannot run the build, so its "not checked" list repeats the worker's; each manual gate (`ready`, `plan-approved`, the CI approval click, marking ready, merge) was one human action.
 - **`merged` applied on close, live (2026-12-15, Apiary PR #17, Hawkeye pin PR #45, checked on the finished issue #43 by reopening and closing it).** Closed as not planned: the gatekeeper ran and changed nothing (`apiary:verifying` stayed). Closed as completed with merged PR #44 linked: it added `apiary:merged` and removed `apiary:verifying` in one run. Not yet seen live: the wait for a late pull request link (unit tests only), and a close that arrives from a real merge rather than a manual close.
+
+### 10.9 Rework from pull request feedback
+
+*Status: **approved 2026-12-22**; rules written, not yet wired up. Prompted by Hawkeye #46 / #47 (2026-12-18): the build was in bounds but wrong on a phone, the factory could not take feedback, and the fixes were made by hand.*
+
+**Approach.** Feedback goes **straight back to Build**, under the approved plan, on the same branch and pull request. A new plan is needed only when the goal or approach changes. Small corrections are the common case, and a re-plan would add a round trip and lose the existing branch.
+
+**Trigger.** An approver comments on the factory's pull request: `/apiary rework`, followed by what to change. It may name extra files: `/apiary rework +_data/i18n/en.yml`. Why a comment: `issue_comment` runs the workflow from the default branch, needs no new label, and puts the request next to the diff. A "changes requested" review is not the trigger, because that event runs the workflow file from the pull request's own branch.
+
+**What the worker gets.** A checkout of the **pull request's head** (so hand commits are kept), the approved plan, the command comment, and the approver's review comments made since the last build. Only approvers' text is treated as instructions; anyone else's is left out. The reviewer worker's findings are not included unless the approver repeats them.
+
+**Rules (all fail closed).**
+- Only an approver, only on an open pull request the factory opened from the hive's own repository, whose issue is in `verifying` or `awaiting-approval`.
+- The plan and issue must still match the original approval (`binding.plan_still_approved`). The command comment must be unedited.
+- The patch may touch the plan's files plus any the approver named. Gate and `R3` paths stay refused, and the plan's tier stays the ceiling.
+- The poster pushes a new commit, never a force push. If the branch moved during the run, nothing is pushed.
+- At most **3** reworks per pull request; after that a person takes over or re-plans.
+- A refused or `blocked` rework comments why and leaves the pull request and labels as they were. A failed rework does not block an issue that already has a usable pull request.
+
+**Labels and receipts.** `verifying` or `awaiting-approval` → `building` → `verifying`. The gatekeeper gains the `awaiting-approval` → `building` move. Each rework is a `build` run record naming the comment that asked for it. The pull request body keeps the first build's claims and each rework adds its own comment, so it stays clear which commit claimed what.
+
+**Out of bounds: re-planning.** If the worker needs a different approach it answers `blocked`. The person then closes the pull request, edits the issue and runs it through planning again, as today.
+
+**Risks.**
+- The job runs setup on code from the branch before the worker starts. Rule: refuse a rework if the branch changes a dependency file (`Gemfile*`, `package*.json`) compared with the default branch.
+- As with any build, the worker runs code it can write in the job that holds the Claude token (D17).
+
+**Checked live (2026-12-22, throwaway Hawkeye PR #52, a temporary workflow on a throwaway branch, both removed after).** A push made with the Actions token to a ready pull request **did not start the reviewer** (`pull_request_target`, `synchronize`). The CI run was created for the new commit and waits in `action_required`, like the first one. The same token **can** return the pull request to draft, and a person marking it ready then started the reviewer on the new commit. So the poster returns the pull request to draft after a rework push, and marking it ready starts the review. That adds no approval click beyond the CI one, and one "ready" click per rework.
+
+**Build order.** (1) Live check of what a token push starts: done, above. (2) Pure rules and tests in `actions/build/rework.py`, and the gatekeeper move: written 2026-12-22, nothing calls them yet. Review comments count only if made before the command, so the command is posted last. (3) Reader, poster and caller workflow. (4) Hawkeye install and a throwaway rework.
+
+DECISION (D30, 2026-12-22): the trigger is a comment command, not an issue label; an approver may widen the file list with `+path`; at most 3 reworks per pull request.
